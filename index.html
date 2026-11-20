@@ -1351,6 +1351,19 @@ function isOverdue(d){if(!d)return false;const x=new Date(d);x.setHours(23,59,59
 function timeAgo(d){if(!d)return'';const diff=Date.now()-new Date(d).getTime();const m=Math.floor(diff/60000);if(m<1)return'just now';if(m<60)return m+'m ago';const h=Math.floor(m/60);if(h<24)return h+'h ago';const dd=Math.floor(h/24);if(dd<30)return dd+'d ago';return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}
 function initials(name){if(!name)return'?';const p=name.trim().split(/\s+/);if(p.length===1)return p[0].slice(0,2).toUpperCase();return(p[0][0]+p[p.length-1][0]).toUpperCase()}
 function secsToHrs(s){if(!s)return'0h';const h=Math.floor(s/3600);const m=Math.floor((s%3600)/60);if(h===0)return m+'m';return h+'h '+m+'m'}
+/* SHARED TASK BOOK (20 Nov 2026). `tasks` is ONE table read by the Command Centre, the SMM
+   Workspace and this app. Its real columns are done, completed_at, due and updated_at.
+   This app read and wrote completed, status, deadline and due_date, none of which exist,
+   so a tick here never landed and a tick made anywhere else never showed here. Every read
+   and write of a task's state goes through these three. */
+function vsTaskDone(t){return !!(t&&(t.done||t.completed||t.status==='done'||t.status==='completed'))}
+function vsTaskDue(t){return (t&&(t.due||t.deadline||t.due_date))||''}
+async function vsTickTask(id,done){
+  const now=new Date().toISOString();
+  const r=await sb.from('tasks').update({done:!!done,completed_at:done?now:null,updated_at:now}).eq('id',id);
+  if(r&&r.error)throw r.error;
+  return r;
+}
 function isAdmin(){return currentUser&&(currentUser.role==='admin'||currentUser.role==='video_head')}
 function isEditor(){return currentUser&&currentUser.role==='editor'}
 // Single source of truth for whether an editor can move a card from->to a given stage.
@@ -2069,7 +2082,7 @@ async function fetchAll(silent=false){
       readAllLinks(),
       sb.from('smm_shoots').select('*').order('shoot_date',{ascending:true}),
       sb.from('video_chat_messages').select('id,body,author,created_at,client_id,deleted_at,edited_at').order('created_at',{ascending:true}),
-      sb.from('tasks').select('*').order('created_at',{ascending:false}).limit(500),
+      sb.from('tasks').select('*').order('created_at',{ascending:false}).limit(1000),
       sb.from('video_inspo').select('*').order('created_at',{ascending:false}),
       /* NEWEST FIRST, and say so out loud. Supabase caps an unlimited select at
          1000 rows. This was ordered ASCENDING, so once the table passed 1000
@@ -2183,7 +2196,7 @@ function _renderSignature(){
     var parts=[currentPage];
     (DATA.projects||[]).forEach(function(p){parts.push(p.id+':'+p.current_stage+':'+(p.updated_at||'')+':'+(p.assigned_editor_id||'')+':'+(p.priority||'')+':'+(p.deadline||'')+':'+(p.title||''));});
     parts.push('chats'+((DATA.chats||[]).length));
-    parts.push('tasks'+((DATA.tasks||[]).length));
+    parts.push('tasks'+((DATA.tasks||[]).map(function(t){return t.id+(t.done?'d':'o')+(t.assign||'')+(t.due||'')+(t.title||'')}).join(',')));
     parts.push('cmts'+((DATA.projectComments||[]).length));
     parts.push('links'+(DATA.links||[]).map(function(l){return l.id}).join(','));
     return parts.join('|');
@@ -2214,6 +2227,35 @@ function _silentRerender(){
         if(_chatDraft){var cb2=$('#chatBody');if(cb2)cb2.value=_chatDraft;}
       });
 }
+
+
+/* SHARED TASK BOOK LIVE SYNC (20 Nov 2026). A tick made in the Command Centre or the SMM
+   Workspace now shows here within 30 seconds, and on returning to this tab, without the
+   heavy full refresh (that one stays at 3 minutes to protect the database quota). */
+(function(){
+  let busy=false,last='';
+  const sig=a=>(a||[]).map(t=>t.id+(t.done?'d':'o')+(t.assign||'')+(t.due||'')+(t.title||'')).join(',');
+  async function pull(){
+    if(busy||document.hidden||!sb||!currentUser||(typeof _pendingOps!=='undefined'&&_pendingOps>0))return;
+    if(document.querySelector('.modal-backdrop'))return;
+    const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
+    busy=true;
+    try{
+      const r=await sb.from('tasks').select('*').order('created_at',{ascending:false}).limit(1000);
+      if(r.error||!r.data)return;
+      const now=sig(r.data);
+      if(!last){last=sig(DATA.tasks);}
+      if(now===last)return;
+      last=now;DATA.tasks=r.data;
+      if(typeof _renderSignature==='function')_lastRenderSig=_renderSignature();
+      if(['tasks','my_dashboard','dashboard'].includes(currentPage))_silentRerender();
+    }catch(e){console.warn('task sync',e)}
+    finally{busy=false}
+  }
+  setInterval(pull,30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+  window.vsTaskSyncNow=pull;
+})();
 
 // === ROUTER ===
 function renderPage(){
@@ -3930,19 +3972,19 @@ function renderTasks(){
     const me=currentUser.name.toLowerCase();
     tasks=DATA.tasks.filter(t=>{const a=(t.assign||t.assigned_to||'').toLowerCase();return a===me});
   }else{
-    tasks=DATA.tasks.filter(t=>{const a=(t.assign||t.assigned_to||'').toLowerCase();return a==='video'||a==='video_head'||a==='ushane'||a===currentUser.name.toLowerCase()||t.video_project_id});
+    tasks=DATA.tasks.filter(t=>{const a=(t.assign||t.assigned_to||'').toLowerCase();return a==='video'||a==='video_head'||a==='ushane'||a===currentUser.name.toLowerCase()||t.video_project_id||t.client_id});
   }
   $('#pageSub').textContent=`${tasks.length} task${tasks.length===1?'':'s'}`;
-  const todo=tasks.filter(t=>!t.completed&&t.status!=='done'&&t.status!=='completed');
-  const done=tasks.filter(t=>t.completed||t.status==='done'||t.status==='completed');
+  const todo=tasks.filter(t=>!vsTaskDone(t));
+  const done=tasks.filter(t=>vsTaskDone(t));
   $('#pageContent').innerHTML=`<div class="page-head"><div><div class="page-title">Tasks</div><div class="page-sub">Personal task list · ${todo.length} to do · ${done.length} done</div></div></div>
     <div class="panel"><div class="panel-head"><div class="panel-title">To Do</div></div>
-      ${todo.length?`<table class="tbl"><thead><tr><th></th><th>Task</th><th>Client</th><th>Priority</th><th>Due</th><th></th></tr></thead><tbody>${todo.map(t=>{const cl=getClient(t.client_id);const due=t.deadline||t.due_date;const ov=due&&isOverdue(due);return `<tr><td><input type="checkbox" data-toggle-task="${t.id}"></td><td>${esc(t.title||t.text||'')}</td><td class="muted">${esc(cl?.name||'—')}</td><td><span class="tag ${t.priority==='urgent'?'red':t.priority==='high'?'amber':'blue'}">${t.priority||'medium'}</span></td><td class="${ov?'':'muted'}" style="${ov?'color:var(--red)':''}">${due?fmtDate(due):'—'}</td><td><button class="btn btn-ghost btn-sm" data-edit-task="${t.id}">Edit</button></td></tr>`}).join('')}</tbody></table>`:'<div class="panel-body text-3" style="text-align:center;font-style:italic">All caught up</div>'}
+      ${todo.length?`<table class="tbl"><thead><tr><th></th><th>Task</th><th>Client</th><th>Priority</th><th>Due</th><th></th></tr></thead><tbody>${todo.map(t=>{const cl=getClient(t.client_id);const due=vsTaskDue(t);const ov=due&&isOverdue(due);return `<tr><td><input type="checkbox" data-toggle-task="${t.id}"></td><td>${esc(t.title||t.text||'')}</td><td class="muted">${esc(cl?.name||'—')}</td><td><span class="tag ${t.priority==='urgent'?'red':t.priority==='high'?'amber':'blue'}">${t.priority||'medium'}</span></td><td class="${ov?'':'muted'}" style="${ov?'color:var(--red)':''}">${due?fmtDate(due):'—'}</td><td><button class="btn btn-ghost btn-sm" data-edit-task="${t.id}">Edit</button></td></tr>`}).join('')}</tbody></table>`:'<div class="panel-body text-3" style="text-align:center;font-style:italic">All caught up</div>'}
     </div>
     ${done.length?`<div class="panel"><div class="panel-head"><div class="panel-title">Done</div></div>${done.slice(0,20).map(t=>{const cl=getClient(t.client_id);return `<div class="panel-row"><div style="text-decoration:line-through;color:var(--text-3)">${esc(t.title||t.text)}</div><div class="muted">${esc(cl?.name||'')}</div></div>`}).join('')}</div>`:''}
   `;
   $('#pageContent').onclick=async e=>{
-    const tg=e.target.closest('[data-toggle-task]');if(tg){const id=parseInt(tg.dataset.toggleTask);try{await sb.from('tasks').update({completed:true,status:'done'}).eq('id',id);await fetchAll()}catch(_){toast('Failed','error')}}
+    const tg=e.target.closest('[data-toggle-task]');if(tg){const id=parseInt(tg.dataset.toggleTask);try{await vsTickTask(id,true);await fetchAll()}catch(_){toast('Failed','error')}}
     const ed=e.target.closest('[data-edit-task]');if(ed){const id=parseInt(ed.dataset.editTask);openTaskForm(DATA.tasks.find(t=>t.id===id))}
   };
 }
@@ -3951,7 +3993,7 @@ function openTaskForm(existing=null){
   const html=`<div class="modal-backdrop" id="modal"><div class="modal"><div class="modal-header"><div class="modal-title">${ie?'Edit Task':'New Task'}</div><button class="modal-close" data-close>&times;</button></div><form id="taskForm" class="modal-body"><div class="form-grid">
     <div><label class="field-label">Title</label><input class="field-input" name="title" required value="${esc(existing?.title||existing?.text||'')}" autofocus></div>
     <div class="form-row"><div><label class="field-label">Client</label><select class="field-select" name="client_id"><option value="">— None —</option>${DATA.clients.map(c=>`<option value="${c.id}" ${existing?.client_id===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div><div><label class="field-label">Priority</label><select class="field-select" name="priority">${['low','medium','high','urgent'].map(p=>`<option value="${p}" ${(existing?.priority||'medium')===p?'selected':''}>${p[0].toUpperCase()+p.slice(1)}</option>`).join('')}</select></div></div>
-    <div><label class="field-label">Due Date</label><input class="field-input" type="date" name="deadline" value="${existing?.deadline||existing?.due_date||''}"></div>
+    <div><label class="field-label">Due Date</label><input class="field-input" type="date" name="deadline" value="${vsTaskDue(existing||{})||''}"></div>
     <div><label class="field-label">Notes</label><textarea class="field-textarea" name="notes">${esc(existing?.notes||existing?.description||'')}</textarea></div>
   </div></form><div class="modal-footer">${ie?`<button class="btn btn-ghost btn-danger" data-del-task="${existing.id}">Delete</button>`:''}<button class="btn btn-secondary" data-close>Cancel</button><button class="btn btn-primary" data-save-task="${ie?existing.id:''}">Save</button></div></div></div>`;
   $('#modalRoot').innerHTML=html;
@@ -3961,7 +4003,7 @@ function openTaskForm(existing=null){
     if(e.target.closest('[data-save-task]')){
       const id=e.target.closest('[data-save-task]').dataset.saveTask;
       const f=$('#taskForm');const fd=new FormData(f);
-      const d={title:fd.get('title').trim(),client_id:fd.get('client_id')?parseInt(fd.get('client_id')):null,priority:fd.get('priority'),deadline:fd.get('deadline')||null,notes:fd.get('notes').trim()||null,assign:isEditor()?currentUser.name.toLowerCase():'video'};
+      const d={title:fd.get('title').trim(),client_id:fd.get('client_id')?parseInt(fd.get('client_id')):null,priority:fd.get('priority'),due:fd.get('deadline')||null,notes:fd.get('notes').trim()||null,assign:isEditor()?currentUser.name.toLowerCase():'video'};
       if(!d.title){toast('Title required','error');return}
       try{if(id){await sb.from('tasks').update(d).eq('id',parseInt(id))}else{d.created_by=currentUser.name;await sb.from('tasks').insert(d)}toast('Saved','success');closeModal();await fetchAll()}catch(err){toast('Save failed: '+(err.message||''),'error')}
     }
@@ -6404,8 +6446,8 @@ function vsCheckinMaybeShow(){
   if(localStorage.getItem(vsCheckinKey())===today)return;
   var todayStr=today;
   var myTasks=(DATA.tasks||[]).filter(function(t){
-    if(t.completed||t.status==='done'||t.status==='completed')return false;
-    var due=t.deadline||t.due_date;if(!due)return false;
+    if(vsTaskDone(t))return false;
+    var due=vsTaskDue(t);if(!due)return false;
     if(due.slice(0,10)>todayStr)return false;
     var assignedTo=(t.assign||'').toLowerCase();
     var me=(currentUser.name||'').toLowerCase();
@@ -6425,7 +6467,7 @@ function vsCheckinRender(tasks){
     var cname=e[0],cts=e[1];
     return '<div style="margin-bottom:14px;"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;">'+esc(cname)+'</div>'+
       cts.map(function(t){
-        var due=t.deadline||t.due_date;var ov=due&&due.slice(0,10)<today;
+        var due=vsTaskDue(t);var ov=due&&due.slice(0,10)<today;
         return '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--surface-2);border-radius:7px;margin-bottom:5px;border:1px solid var(--border);">'+
           '<input type="checkbox" data-ci-task="'+t.id+'" style="accent-color:#a855f7;width:14px;height:14px;flex-shrink:0;">'+
           '<div style="flex:1;min-width:0;"><div style="font-size:12px;font-weight:500;color:var(--text);">'+esc(t.title||t.text||'')+'</div>'+
@@ -6453,10 +6495,10 @@ function vsCheckinRender(tasks){
     var id=parseInt(cb.dataset.ciTask);
     if(cb.checked){
       try{
-        if(sb)await sb.from('tasks').update({completed:true,status:'done'}).eq('id',id);
+        if(sb)await vsTickTask(id,true);
         var row=cb.closest('div[style*="surface-2"]');if(row){row.style.opacity='0.4';row.style.textDecoration='line-through';}
         // Update in-memory so badge count is correct without waiting for next fetchAll
-        if(DATA.tasks){var t=DATA.tasks.find(function(t){return t.id===id;});if(t){t.completed=true;t.status='done';}}
+        if(DATA.tasks){var t=DATA.tasks.find(function(t){return t.id===id;});if(t){t.done=true;t.completed_at=new Date().toISOString();}}
         vsUpdateCheckinBadge();
       }catch(_){cb.checked=false;}
     }
@@ -6477,8 +6519,8 @@ function vsUpdateCheckinBadge(){
   var btn=document.getElementById('vsCheckinBtn');if(!btn)return;
   if(done){btn.style.display='none';return;}
   var overdue=(DATA.tasks||[]).filter(function(t){
-    if(t.completed||t.status==='done'||t.status==='completed')return false;
-    var due=t.deadline||t.due_date;if(!due)return false;
+    if(vsTaskDone(t))return false;
+    var due=vsTaskDue(t);if(!due)return false;
     if(due.slice(0,10)>today)return false;
     var assignedTo=(t.assign||'').toLowerCase();var me=(currentUser?currentUser.name:'').toLowerCase();
     return assignedTo===me||assignedTo==='video';
@@ -6910,8 +6952,8 @@ function vsUpdateCheckinBadge(){
     if(!force&&snooze&&Date.now()<snooze)return;
     if(!force&&localStorage.getItem(vsCheckinKey())===today)return;
     var myTasks=(DATA.tasks||[]).filter(function(t){
-      if(t.completed||t.status==='done'||t.status==='completed')return false;
-      var due=t.deadline||t.due_date;if(!due)return false;
+      if(vsTaskDone(t))return false;
+      var due=vsTaskDue(t);if(!due)return false;
       if(due.slice(0,10)>today)return false;
       var me=(currentUser.name||'').toLowerCase();
       var a=(t.assign||'').toLowerCase();
