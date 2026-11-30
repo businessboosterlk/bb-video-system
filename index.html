@@ -7184,6 +7184,31 @@ function hwgLandedCount(goals){
 }
 
 /* ── THE WRITES ─────────────────────────────────────────────────────────── */
+/* ── THE WRITE IS A PATCH OR A POST, NEVER AN UPSERT ─────────────────────
+   Measured on 30 November 2026 against a throwaway table carrying the exact column grants the
+   approval migration applies, written to with a page's own anon key. An upsert came back 401 with
+   42501 on an EMPTY table. A plain insert came back 201 and a PATCH of the five panel columns came
+   back 204. PostgREST sends an upsert as `insert ... on conflict do update set` over every column
+   in the payload, `person` and `week_start` included, and a page holds UPDATE on neither of those
+   two, so Postgres refuses the whole statement at plan time whether a conflict happens or not.
+   Granting those two columns would let any page move a week of goals onto another person's name,
+   so the write changed instead: PATCH when this person's week already has a row, POST when it does
+   not, then PATCH on a duplicate key so two tabs saving at once cannot lose a save. The seven
+   calls are in DECISIONS.md part F11. */
+function hwgKeyOf(row){ return { person: row.person, week_start: row.week_start }; }
+function hwgPatchOf(row){
+  const p = {};
+  for(const k in row) if(k !== 'person' && k !== 'week_start') p[k] = row[k];
+  return p;
+}
+function hwgRowStands(){ return !!HWG_ROW; }
+/* A duplicate key is not a refusal. It means the row appeared between the read and the write. */
+function hwgIsDuplicate(e){
+  if(!e) return false;
+  const c = String((e && (e.code || e.status)) || '');
+  return c === '23505' || c === '409' || /duplicate key/i.test(String((e && (e.message || e.details)) || ''));
+}
+
 async function hwgSaveGoals(){
   if(HWG_BUSY) return;
   const goals = [];
@@ -7246,21 +7271,72 @@ async function hwgSaveWeek(){
   await hwgLoad(); renderWeekGoals(true);
 }
 
-/* ── THE APPROVAL ───────────────────────────────────────────────────────── */
-/* 30 November 2026: each person's three goals are approved by Thulaib and Shiara. The two
-   columns are only READ here. No write above names them, so a save can never set or clear an
-   approval. The buttons that set them are a later step. */
+/* ── THE APPROVAL AND THE SUGGESTION ────────────────────────────────────── */
+/* 30 November 2026, on Thulaib's words: "so me and shiara can give approval or suggestion on what
+   should be the goal for that person". Everything below is the READ half. Nothing here writes.
+   An approval and a suggestion reach the row only through head_week_goal_decide, which proves on
+   the server that the caller is Thulaib or Shiara. No save in this file names any of these
+   columns, and a page holds no grant on them either (migration section 6), so a page cannot set
+   its own approval even with this block rewritten in the console.
+
+   THE FINGERPRINT. goals_fp is md5 of the goals as they stand, written by the table's own trigger.
+   An approval keeps the fingerprint it was given against. When the two disagree, the goals were
+   rewritten after the approval, and the panel says so rather than calling it approved. Both
+   fingerprints come from the server: the page does no hashing of its own, so it has nothing to
+   disagree with the database about. */
+function hwgApprovalState(row){
+  const now = (row && row.goals_fp) ? String(row.goals_fp) : '';
+  function one(ok, fp){
+    if(!ok) return 'waiting';
+    /* A week approved before the fingerprints existed carries none. Calling that one changed
+       would be the page inventing a fact, so it is taken at its word. */
+    if(!now || !fp) return 'yes';
+    return String(fp) === now ? 'yes' : 'stale';
+  }
+  const t = one(row && row.thulaib_ok, row && row.thulaib_ok_fp);
+  const s = one(row && row.shiara_ok,  row && row.shiara_ok_fp);
+  return { thulaib: t, shiara: s,
+           both: t === 'yes' && s === 'yes',
+           stale: t === 'stale' || s === 'stale' };
+}
 function hwgApprovalText(row){
-  const t = !!(row && row.thulaib_ok), s = !!(row && row.shiara_ok);
-  if(t && s) return 'Approved by Thulaib and Shiara';
-  if(t) return 'Waiting on Shiara';
-  if(s) return 'Waiting on Thulaib';
-  return 'Waiting on Thulaib and Shiara';
+  const st = hwgApprovalState(row);
+  const t = st.thulaib === 'yes', s = st.shiara === 'yes';
+  let line = (t && s) ? 'Approved by Thulaib and Shiara'
+           : t ? 'Waiting on Shiara'
+           : s ? 'Waiting on Thulaib'
+           : 'Waiting on Thulaib and Shiara';
+  if(st.stale) line += '. The goals were rewritten after it was approved, so it needs approving again';
+  return line;
+}
+/* THULAIB, as the approver list holds it, read back as Thulaib. */
+function hwgTitleCase(n){
+  const s = String(n == null ? '' : n).trim().toLowerCase();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+function hwgSuggestionHtml(row){
+  const body = (row && row.suggestion) ? String(row.suggestion).trim() : '';
+  if(!body) return '';
+  const by = hwgTitleCase(row.suggestion_by) || 'An approver';
+  const when = row.suggestion_at ? new Date(row.suggestion_at) : null;
+  const on = (when && !isNaN(when)) ? ' on ' + hwgDateLabel(when) : '';
+  return '<div class="hwg-sugg">' +
+           '<div class="hwg-sugg-h">Suggestion from ' + hwgEsc(by + on) + '</div>' +
+           '<div class="hwg-sugg-b">' + hwgEsc(body) + '</div>' +
+         '</div>';
 }
 function hwgWithApproval(html, row){
-  const done = !!(row && row.thulaib_ok && row.shiara_ok);
-  const line = '<p class="hwg-note hwg-approval' + (done ? ' hwg-yes' : '') + '">' + hwgApprovalText(row) + '</p>';
-  return String(html).replace(/<\/div>\s*$/, line + '</div>');
+  const st = hwgApprovalState(row);
+  const line = '<p class="hwg-note hwg-approval' + (st.both ? ' hwg-yes' : '') + '">' +
+               hwgEsc(hwgApprovalText(row)) + '</p>';
+  return String(html).replace(/<\/div>\s*$/, line + hwgSuggestionHtml(row) + '</div>');
+}
+/* The suggestion's own few lines of CSS sit here and not in P1, because P1 is crew output and is
+   judged exactly as the crew wrote it. */
+function hwgExtraCss(){
+  return '.hwg-sugg{margin:0 0 16px;padding:12px 14px;border-radius:10px;border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--bg)}' +
+         '.hwg-sugg-h{font-size:0.7rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3);margin-bottom:6px}' +
+         '.hwg-sugg-b{font-size:0.86rem;color:var(--text-1);line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word}';
 }
 
 /* ── THE RENDER ─────────────────────────────────────────────────────────── */
@@ -7269,7 +7345,7 @@ function hwgEnsureStyle(){
   const s = document.createElement('style');
   s.id = 'hwgStyle';
   /* HWG_THEME comes from the app seam: it points the panel's colour names at this app's own. */
-  s.textContent = (typeof HWG_THEME === 'string' ? HWG_THEME : '') + hwgCss();
+  s.textContent = (typeof HWG_THEME === 'string' ? HWG_THEME : '') + hwgCss() + hwgExtraCss();
   document.head.appendChild(s);
 }
 /* One listener for the whole page, never an oninput on each of the twelve fields, so a field
@@ -7399,12 +7475,25 @@ async function hwgReadHeads(){
   }catch(e){ hwgDbSaid('heads', e); return []; }
 }
 async function hwgWrite(row){
+  const k = hwgKeyOf(row), patch = hwgPatchOf(row);
+  const mend = () => sb.from('head_week_goals').update(patch).eq('person', k.person).eq('week_start', k.week_start);
   try{
-    const r = await sb.from('head_week_goals').upsert(row, { onConflict: 'person,week_start' });
-    if(r.error){ hwgDbSaid('save', r.error); return false; }
+    if(hwgRowStands()){
+      const r = await mend();
+      if(r.error){ hwgDbSaid('save', r.error); return false; }
+      return true;
+    }
+    const made = await sb.from('head_week_goals').insert(row);
+    if(!made.error) return true;
+    if(!hwgIsDuplicate(made.error)){ hwgDbSaid('save', made.error); return false; }
+    const again = await mend();
+    if(again.error){ hwgDbSaid('save', again.error); return false; }
     return true;
   }catch(e){ hwgDbSaid('save', e); return false; }
 }
+
+/* ══ END OF THE HEAD WEEK GOALS BLOCK. Nothing below this line belongs to it. ══ */
+
 
 /* ======================================================================================
    VIDEO CHANGE TICK GATE: changes are captured by name, the video head reads the list,
