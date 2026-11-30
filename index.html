@@ -3094,6 +3094,29 @@ async function bulkMoveProjects(newStage){
   const pre={};
   const _pass=_sel.filter(p=>tsIsPass(p.current_stage,newStage));
   if(_pass.length){const a=await tsAskStars(_pass[0].title,newStage,_pass.length);if(!a){const b=$('#bulkMoveTo');if(b)b.value='';return;}pre.stars=a.stars;}
+  /* VIDEO CHANGE TICK GATE, 30 Nov 2026 (L-VID-071). The gate itself lives in moveProject and
+     reads fresh for every video, so this is not the gate: it is the SENTENCE. Inside a bulk run
+     the gate throws and _runBulk counts it, which would have told the team "3 failed" and
+     nothing else. One query for the whole selection, and the first video that is not ready is
+     named before anything moves. */
+  const _vcgPass=VCG_OFF===true?[]:_sel.filter(p=>vcgIsPassOn(p.current_stage,newStage));
+  if(_vcgPass.length){
+    let _vrows=null;
+    try{const r=await sb.from('video_changes').select('id,video_project_id,round,name,done,seen_at').in('video_project_id',_vcgPass.map(p=>p.id));if(r.error)throw r.error;_vrows=r.data||[];}catch(_){}
+    if(!_vrows){toast('The change lists will not load, so nothing was moved. Check the connection and try again.','error');return;}
+    for(const p of _vcgPass){
+      const _vno=vcgRefusal(p.current_stage,newStage,_vrows.filter(r=>r.video_project_id===p.id),{stageLabel:stageLabel(p.current_stage)});
+      if(_vno){toast(p.title+': '+_vno,'error');return;}
+    }
+  }
+  /* And the list itself, asked ONCE for the whole run. pre is the same object the stars travel
+     in, which is why there is no cache in the wrapper to leak one run's list into the next. */
+  const _vcgCap=VCG_OFF===true?[]:_sel.filter(p=>vcgNeedsCapture(p.current_stage,newStage));
+  if(_vcgCap.length){
+    const _vn=await vcgAsk(_vcgCap[0].title,newStage,_vcgCap.length);
+    if(!_vn){const b=$('#bulkMoveTo');if(b)b.value='';return;}
+    pre.vcgNames=_vn;
+  }
   await _runBulk(`Moved to ${lbl} —`, ids, async (pid)=>{
     const p=getProject(pid);
     if(!p||p.current_stage===newStage)return 'skip';
@@ -3575,6 +3598,11 @@ async function moveProject(project,newStage,pre){
     toast(_refusal,'error');
     return false;
   }
+  /* VIDEO CHANGE TICK GATE, 30 Nov 2026 (L-VID-071). THIS FUNCTION IS WRAPPED. At the foot of
+     this script, moveProject is reassigned to vcgMoveGated, which refuses the pass OUT of Video
+     Head Review until every named change on the video has been read and ticked, and which asks
+     for the list on the way into Changes. Every caller reaches the wrapper first and the wrapper
+     calls this. Search for _vcgInnerMove. */
   /* Team Score (L-VID-066): ask before anything is written. An undo asks nothing
      and records nothing; a bulk run brings one answer for all its videos in pre.
      L-VID-068 (Ushane): a move into Changes asks for nothing any more. */
@@ -3760,6 +3788,11 @@ async function openProjectDetail(id){
   // Fetch comments and links
   let comments=[];
   try{const {data}=await sb.from('video_project_comments').select('id,video_project_id,body,author,created_at,is_done').eq('video_project_id',id).order('created_at',{ascending:true});comments=data||[]}catch(_){}
+  /* VIDEO CHANGE TICK GATE, 30 Nov 2026 (L-VID-071). This video's change list, read FRESH on
+     every open, for the reason the links are: the copy in memory can be three minutes old and a
+     tick another person made would still show as open here. A failed read paints no panel at
+     all; the gate in moveProject is what refuses, and it reads for itself. */
+  await vcgFetchSoft(id);
   /* 6 Oct 2026: this project's own stage history, same shape as
      getProjectTimeBreakdown, newest first like the window it replaces. null on
      a failed read, so stageTimingSection falls back to the window. */
@@ -3777,6 +3810,7 @@ async function openProjectDetail(id){
   const otherLinks=allLinks.filter(l=>!['raw_footage','final_cut'].includes(l.tag));
   const ov=p.deadline&&isOverdue(p.deadline)&&!CLOSED_STAGES.includes(p.current_stage);
   const html=`<div class="modal-backdrop" id="modal"><div class="modal modal-large"><div class="modal-header"><div><div class="modal-title">${esc(p.title)}</div><div class="modal-sub">${esc(cl?.name||'No client')} · ${st?.label||p.current_stage}</div></div><button class="modal-close" data-close>&times;</button></div><div class="modal-body">
+    ${vcgPanelForSheet(id)}
     <div class="detail-section"><div class="detail-section-title">Overview</div><div class="detail-meta-grid">
       <div class="detail-meta-item"><div class="detail-meta-label">Added</div><div class="detail-meta-value">${p.created_at?fmtDate(p.created_at):'—'}<div class="timestamp-tag" style="margin-top:3px">${p.created_at?timeAgo(p.created_at):''}</div></div></div>
       <div class="detail-meta-item"><div class="detail-meta-label">Due</div><div class="detail-meta-value" style="${ov?'color:var(--red)':''}">${p.deadline?fmtDate(p.deadline):'—'}${ov?' (overdue)':''}</div></div>
@@ -3810,6 +3844,8 @@ async function openProjectDetail(id){
     const dp=e.target.closest('[data-dup]');if(dp){const pid=parseInt(dp.dataset.dup);if(confirm('Duplicate this project? Times reset to zero, fresh project starts at "Video Shot".')){try{await duplicateProject(pid);closeModal();await fetchAll();toast('Project duplicated','success')}catch(err){toast('Duplicate failed: '+(err.message||''),'error')}}}
     const ar=e.target.closest('[data-archive]');if(ar){const pid=parseInt(ar.dataset.archive);const p=getProject(pid);if(confirm(`Archive "${p?.title||'this project'}"?\n\nIt will be hidden from the pipeline but recoverable from Archived Projects.`)){await archiveProject(pid)}}
     const pc=e.target.closest('[data-post-comment]');if(pc)await postComment(parseInt(pc.dataset.postComment));
+    const vt=e.target.closest('[data-vcg-tick]');if(vt){await vcgToggle(parseInt(vt.dataset.vcgTick),id);return}
+    const vs=e.target.closest('[data-vcg-seen]');if(vs){await vcgMarkSeen(id,parseInt(vs.dataset.vcgSeen));return}
     const al=e.target.closest('[data-add-link]');if(al)openAddLinkForm(id,al.dataset.addLink);
     const dl=e.target.closest('[data-del-link]');if(dl)await deleteLink(parseInt(dl.dataset.delLink),id);
     const ci=e.target.closest('[data-clear-img]');if(ci)clearPendingImg(ci.dataset.clearImg);
@@ -7342,6 +7378,620 @@ async function hwgWrite(row){
     return true;
   }catch(e){ hwgDbSaid('save', e); return false; }
 }
+
+/* ======================================================================================
+   VIDEO CHANGE TICK GATE: changes are captured by name, the video head reads the list,
+   watches the video, then ticks each change off by its name. Only when every change is
+   ticked can the video leave Video Head Review.
+   Asked for by Thulaib on 30 November 2026. bb_pending 2434. Landmine L-VID-071.
+
+   DO NOT EDIT THIS BLOCK BY HAND. It is assembled:
+     cd ~/bb-systems/video-change-gate && node build/assemble.mjs > build/block-video.js
+     python3 build/install.py --replace
+   The four pure parts are judged by checks/parts-test.mjs. Table: video_changes, one row
+   per change per round, with the reading recorded on every row of the round.
+   ====================================================================================== */
+/* -- P1-css.js ------------------------------------------------------------- */
+
+/* PART 1: the look. Desk and phone are written separately, never one squeezed into the other.
+   Colours are tokens only, because this block is pasted into an app whose palette is set in one
+   place at the top of the file and changing a hex here would put a second palette in the system. */
+function vcgEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+function vcgCss(){
+  return `.vcg-panel{background:var(--surface-2);border:1px solid var(--amber);border-left:3px solid var(--amber);border-radius:12px;padding:16px 18px;margin-bottom:18px}
+.vcg-panel.vcg-clear{border-color:var(--green);border-left-color:var(--green)}
+.vcg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.vcg-title{font-size:13px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--amber)}
+.vcg-panel.vcg-clear .vcg-title{color:var(--green)}
+.vcg-count{font-size:11px;font-weight:700;color:var(--text-2)}
+.vcg-note{font-size:12.5px;color:var(--text-2);line-height:1.5;margin:0 0 12px}
+.vcg-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.vcg-row{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;width:100%;box-sizing:border-box;text-align:left;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:9px;transition:border-color var(--t-fast),background var(--t-fast)}
+.vcg-row.vcg-live{cursor:pointer;touch-action:manipulation;user-select:none}
+.vcg-row.vcg-live:hover{border-color:var(--accent)}
+.vcg-row.vcg-done{background:var(--green-soft);border-color:var(--green)}
+.vcg-box{flex:none;width:22px;height:22px;border-radius:6px;border:2px solid var(--border-strong);background:transparent;display:grid;place-items:center;color:var(--text);font-size:13px;font-weight:800;line-height:1}
+.vcg-row.vcg-done .vcg-box{background:var(--green);border-color:var(--green)}
+.vcg-body{flex:1;min-width:0}
+.vcg-no{font-size:10px;font-weight:800;letter-spacing:.05em;color:var(--text-3);display:block;margin-bottom:2px}
+.vcg-name{display:block;font-size:13.5px;font-weight:600;color:var(--text);line-height:1.4;overflow-wrap:anywhere}
+.vcg-row.vcg-done .vcg-name{text-decoration:line-through;color:var(--text-3)}
+.vcg-who{display:block;font-size:11px;color:var(--text-3);margin-top:4px}
+.vcg-body{display:block}
+.vcg-locked{border-style:dashed}
+.vcg-seen-bar{margin-top:12px}
+.vcg-seen-bar .btn{width:100%;justify-content:center;min-height:48px;font-size:15px;touch-action:manipulation}
+.vcg-readonly{font-size:11px;font-weight:700;color:var(--text-3)}
+.vcg-cap-row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.vcg-cap-no{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--text);font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.vcg-cap-in{flex:1;min-width:0;box-sizing:border-box;font-size:16px;min-height:44px;padding:10px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;color:var(--text)}
+.vcg-cap-in:focus{outline:none;border-color:var(--accent)}
+.vcg-cap-drop{flex:none;width:44px;min-height:44px;border:0;background:none;color:var(--text-3);font-size:17px;line-height:1;cursor:pointer;touch-action:manipulation}
+.vcg-cap-add{width:100%;justify-content:center;min-height:44px;touch-action:manipulation}
+.vcg-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:20px;background:var(--amber-soft);color:var(--amber);font-size:10.5px;font-weight:800;letter-spacing:.04em;white-space:nowrap}
+.vcg-chip.vcg-chip-done{background:var(--green-soft);color:var(--green)}
+@media (max-width:760px){
+  .vcg-panel{padding:14px;border-radius:11px;margin-bottom:14px}
+  .vcg-list{grid-template-columns:minmax(0,1fr);gap:8px}
+  .vcg-row{padding:14px;min-height:56px;align-items:center}
+  .vcg-box{width:26px;height:26px;font-size:15px}
+  .vcg-name{font-size:14.5px}
+  .vcg-title{font-size:12px}
+  .vcg-seen-bar{padding-bottom:calc(2px + var(--sab,0px))}
+  .vcg-cap-row{gap:8px}
+  .vcg-cap-in{min-height:48px;font-size:16px}
+  .vcg-cap-drop{width:40px;min-height:48px}
+  .vcg-cap-add{min-height:48px}
+}`;
+}
+
+/* -- P2-capture.js ------------------------------------------------------------- */
+
+/* PART 2: the capture. Three rows open, type a name, Enter adds the next. No reason field, no
+   stars, no dropdowns. That is Thulaib's answer of 30 November 2026 to the clash with L-VID-068,
+   where Ushane had the reason sheet on every move into Changes deleted. A name per line is the
+   whole of it. */
+
+
+var VCG_MAX_CHANGES = 12;
+var VCG_MAX_NAME = 120;
+
+/* Takes whatever the sheet holds, an array of boxes or one block of pasted text, and gives back
+   the named changes. Blank lines go, repeated names go (a client who says the logo twice still
+   means one fix), inner runs of space collapse so two rows that look identical cannot differ by a
+   stray tab. Order is kept, because change 1 is change 1 all the way to the tick. */
+function vcgLines(raw){
+  var parts = [];
+  if(Array.isArray(raw)) raw.forEach(function(r){ parts = parts.concat(String(r==null?'':r).split('\n')); });
+  else parts = String(raw==null?'':raw).split('\n');
+  var out = [], seen = {};
+  for(var i=0;i<parts.length;i++){
+    var n = String(parts[i]).replace(/\s+/g,' ').trim();
+    if(!n) continue;
+    if(n.length > VCG_MAX_NAME) n = n.slice(0, VCG_MAX_NAME).trim();
+    var k = n.toLowerCase();
+    if(seen[k]) continue;
+    seen[k] = 1;
+    out.push(n);
+    if(out.length >= VCG_MAX_CHANGES) break;
+  }
+  return out;
+}
+
+/* The sheet body. rows is what is typed so far; three empty boxes on a fresh sheet. */
+function vcgCaptureHtml(rows, o){
+  var opts = o || {};
+  var vals = Array.isArray(rows) ? rows.slice() : [];
+  while(vals.length < 3) vals.push('');
+  if(vals.length > VCG_MAX_CHANGES) vals = vals.slice(0, VCG_MAX_CHANGES);
+  var canDrop = vals.length > 1;
+  var body = vals.map(function(v,i){
+    return '<div class="vcg-cap-row">'
+      + '<span class="vcg-cap-no" aria-hidden="true">' + (i+1) + '</span>'
+      + '<input class="vcg-cap-in" type="text" data-vcg-cap="' + i + '" maxlength="' + VCG_MAX_NAME + '"'
+      + ' value="' + vcgEsc(v) + '" autocapitalize="sentences" autocomplete="off" spellcheck="false"'
+      + ' aria-label="Change ' + (i+1) + '" placeholder="' + vcgEsc(i===0?'Logo is too small on the end card':(i===1?'Cut the pause at 0:14':'Music is louder than the voice')) + '">'
+      + (canDrop ? '<button type="button" class="vcg-cap-drop" data-vcg-drop="' + i + '" aria-label="Remove change ' + (i+1) + '">&times;</button>' : '')
+      + '</div>';
+  }).join('');
+  var room = vals.length < VCG_MAX_CHANGES;
+  return '<div class="vcg-cap-list" data-vcg-caplist>' + body + '</div>'
+    + (room ? '<button type="button" class="btn btn-ghost btn-sm vcg-cap-add" data-vcg-add>Add another change</button>' : '')
+    + '<div class="vs-ask-hint" id="vcgCapHint" aria-live="polite">' + vcgEsc(opts.hint || 'One change per line. Press Enter for the next one.') + '</div>';
+}
+
+/* -- P3-panel.js ------------------------------------------------------------- */
+
+/* PART 3: the list Ushane reads, then ticks. Built on Ushane's Daily Pillars in this same app
+   (USHANE_PILLARS, toggleUshanePillar): a named row, a box, a done count in the head, and a tap
+   from anybody who does not own it that changes nothing. See PRIOR-ART.md section 3. */
+
+
+/* The round in play is the highest one on the video. A video sent back a second time starts
+   round 2, and round 1 stays where it is as the record of what was asked the first time. */
+function vcgRound(changes){
+  var r = 0;
+  (changes||[]).forEach(function(c){ var n = parseInt(c && c.round, 10); if(isFinite(n) && n > r) r = n; });
+  return r;
+}
+
+/* Everything the panel and the gate need, counted from the rows and never remembered.
+   seen is per round and is written on every row of the round in one update, so a row with no
+   seen_at means the head has not opened the list. */
+function vcgState(changes){
+  var all = (changes||[]).slice();
+  var round = vcgRound(all);
+  var items = all.filter(function(c){ return parseInt(c && c.round,10) === round; })
+                 .sort(function(a,b){ return (a.id||0) - (b.id||0); });
+  var done = items.filter(function(c){ return !!c.done; }).length;
+  var seen = items.length > 0 && items.every(function(c){ return !!c.seen_at; });
+  return { round: round, items: items, total: items.length, done: done,
+           seen: seen, allDone: items.length > 0 && done === items.length };
+}
+
+function vcgCountWord(n, total){ return n + ' of ' + total + ' done'; }
+
+function vcgPanelHtml(st, o){
+  var opts = o || {};
+  if(!st || !st.total) return '';
+  var canTick = !!opts.canTick;
+  var head = vcgEsc(opts.headName || 'The video head');
+  /* One change is not "all 1" and not "read all 1 first". Every sentence here has a single
+     version, because a man reading "Read all 1 first" stops trusting the screen. */
+  var one = st.total === 1;
+  var stageName = vcgEsc(opts.gateStage || 'Video Head Review');
+  var note;
+  if(st.allDone) note = (one ? 'Ticked.' : 'All ' + st.total + ' ticked.') + ' This video can pass ' + stageName + ' now.';
+  else if(!canTick) note = head + ' reads ' + (one ? 'this' : 'these') + ' and ticks ' + (one ? 'it' : 'each one') + ' off. You can see where it stands.';
+  else if(!st.seen) note = one ? 'Read it first. The tick opens once you have.' : 'Read all ' + st.total + ' first. The ticks open once you have.';
+  else note = one ? 'Watch the video, then tick the change by its name.' : 'Watch the video, then tick each change by its name.';
+
+  /* A tickable row is a real button, so a keyboard presses it and a screen reader calls it one.
+     A row nobody may tick is a div: a button that does nothing is a lie. */
+  var rows = st.items.map(function(c,i){
+    var live = canTick && st.seen;
+    var cls = 'vcg-row' + (c.done ? ' vcg-done' : '') + (live ? ' vcg-live' : '') + (!st.seen ? ' vcg-locked' : '');
+    var who = c.done
+      ? ('Ticked by ' + vcgEsc(c.done_by || 'someone') + (opts.when && c.done_at ? ' ' + vcgEsc(opts.when(c.done_at)) : ''))
+      : '';
+    var inner = '<span class="vcg-box" aria-hidden="true">' + (c.done ? '&#10003;' : '') + '</span>'
+      + '<span class="vcg-body"><span class="vcg-no">Change ' + (i+1) + '</span>'
+      + '<span class="vcg-name">' + vcgEsc(c.name) + '</span>'
+      + (who ? '<span class="vcg-who">' + who + '</span>' : '')
+      + '</span>';
+    if(live) return '<button type="button" class="' + cls + '" data-vcg-tick="' + vcgEsc(c.id) + '" aria-pressed="' + (c.done?'true':'false') + '">' + inner + '</button>';
+    return '<div class="' + cls + '">' + inner + '</div>';
+  }).join('');
+
+  var foot = '';
+  if(!st.seen && canTick){
+    foot = '<div class="vcg-seen-bar"><button type="button" class="btn btn-primary" data-vcg-seen="' + vcgEsc(st.round) + '">'
+      + 'I have read ' + (st.total === 1 ? 'this change' : ('these ' + st.total)) + '</button></div>';
+  } else if(!canTick){
+    foot = '<div class="vcg-seen-bar"><span class="vcg-readonly">' + (st.seen ? 'Read by ' + vcgEsc(st.items[0].seen_by || head) : 'Not read yet') + '</span></div>';
+  }
+
+  return '<div class="detail-section vcg-panel' + (st.allDone ? ' vcg-clear' : '') + '" data-vcg-panel>'
+    + '<div class="vcg-head"><div class="vcg-title">Changes to fix' + (st.round > 1 ? ' &middot; round ' + st.round : '') + '</div>'
+    + '<div class="vcg-count">' + vcgCountWord(st.done, st.total) + '</div></div>'
+    + '<p class="vcg-note">' + note + '</p>'
+    + '<div class="vcg-list">' + rows + '</div>'
+    + foot + '</div>';
+}
+
+/* NO CHIP ON THE BOARD CARD in this build, deliberately. A chip needs the count for every card on
+   the board, which is a second data path kept fresh on a timer beside the fresh per video read the
+   gate already makes. Ushane opens the video to watch it, the panel is the first thing in that
+   sheet, and the refusal names the count. DECISIONS.md B4 carries the reason and the recipe
+   carries it as owed. */
+
+/* -- P4-gate.js ------------------------------------------------------------- */
+
+/* PART 4: the gate. The one piece with no prior art anywhere in the video or graphic apps:
+   acknowledg, mustSee, seenAt, hasSeen and confirmRead return nothing in either file. So it is
+   written small and in one place, and it bites inside moveProject, which Decision 105 of
+   7 October 2026 already made the single writer every caller passes through.
+
+   WHERE IT BITES. The move ON out of Video Head Review. Not the move back: a head sending a video
+   to Changes or to an editing stage again is him doing his job, and a gate there would trap work
+   nobody has started. Thulaib's words were "before Hussein can approve that video", and approval
+   is the move out of his own review. */
+
+
+var VCG_GATE_STAGE = 'video_head_review';
+var VCG_CAPTURE_STAGES = ['changes','client_changes'];
+/* Backwards and sideways, all free. Rejected is a parked stage, never finished work. */
+var VCG_BACK_STAGES = ['changes','client_changes','video_shot','cutting_color_grading','rendering','editing','rejected'];
+
+function vcgPlural(n, one, many){ return n === 1 ? one : many; }
+
+/* A move into Changes or Client Changes asks for the list. An undo asks nothing. */
+function vcgNeedsCapture(from, to){
+  if(!from || !to || from === to) return false;
+  return VCG_CAPTURE_STAGES.indexOf(to) > -1;
+}
+
+/* The move the gate judges: out of Video Head Review and onward. */
+function vcgIsPassOn(from, to){
+  if(from !== VCG_GATE_STAGE || !to || from === to) return false;
+  return VCG_BACK_STAGES.indexOf(to) < 0;
+}
+
+/* null when the move may go through, else the one sentence the person is shown.
+   Same shape as vidMoveRefusal, so the two read alike where they are called. */
+function vcgRefusal(from, to, changes, o){
+  if(!vcgIsPassOn(from, to)) return null;
+  var st = vcgState(changes);
+  if(!st.total) return null;                       /* no list was ever captured, nothing to hold */
+  var opts = o || {};
+  var stage = opts.stageLabel || 'Video Head Review';
+  if(!st.seen){
+    return 'This video has ' + st.total + ' ' + vcgPlural(st.total,'change','changes') + ' on it. Open the video, read the list and press I have read '
+      + vcgPlural(st.total,'this change','these ' + st.total) + ' before it leaves ' + stage + '.';
+  }
+  if(!st.allDone){
+    var open = st.total - st.done;
+    /* The noun follows the total and the verb follows what is open, so "1 of 3 changes is still
+       open" reads the way a person says it. */
+    return open + ' of ' + st.total + ' ' + vcgPlural(st.total,'change','changes') + ' '
+      + vcgPlural(open,'is','are') + ' still open on this video. Tick each one by its name before it leaves ' + stage + '.';
+  }
+  return null;
+}
+
+/* -- WIRING.js ------------------------------------------------------------- */
+
+/* PART 5: the wiring. Everything that touches the database, the screen or the app's own
+   functions lives here, so parts 1 to 4 stay pure and the judge can run them with nothing but
+   JavaScript. This part is never unit tested; it is tested by pressing it in a real browser,
+   which is what bb-click-path asks for.
+
+   It leans on these, all of them already in this file: sb, DATA, currentUser, isAdmin,
+   videoHeadName, stageLabel, getProject, toast, timeAgo, esc, openProjectDetail, moveProject,
+   _bulkRunning, BBU and window.bbReportDbError. */
+
+function vcgInjectCss(){
+  if(document.getElementById('vcgCss')) return;
+  var s = document.createElement('style');
+  s.id = 'vcgCss';
+  s.textContent = vcgCss();
+  document.head.appendChild(s);
+}
+
+/* L-VID-060, said again. The video head ticks. Everybody else reads the list and a tap on it
+   does nothing, because a tick is a record of a man watching a video, not a tidy-up. */
+function vcgCanTick(){ return isAdmin(); }
+
+/* What the open sheet is showing. Per video, never trusted for a gate: the gate reads fresh. */
+var _vcgCache = {};
+
+/* IS THE TABLE THERE? true means it is NOT, and the whole gate stands down: no panel, no ask, no
+   refusal, the board exactly as it was. null means nobody has looked yet.
+
+   This matters more than it reads. Schema is Thulaib's approval, never automatic, so this block
+   ships to the live board BEFORE migrations/2026-11-30_video_changes_ARM.sql is run. Without this
+   switch the gate's own safety rule would turn on the team: a failed read refuses the pass, and a
+   table that is not there fails every read, so every video in Video Head Review would have been
+   stuck on the morning this shipped. A missing table is not a failed read. It is a system that
+   does not have this feature yet, and the day the migration runs the gate comes alive on the next
+   page load with nothing to deploy. */
+var VCG_OFF = null;
+
+function vcgTableMissing(e){
+  if(!e) return false;
+  var code = String(e.code || e.status || '');
+  var said = String((e.message || '') + ' ' + (e.details || ''));
+  return code === '42P01' || code === 'PGRST205' || /does not exist|could not find the table/i.test(said);
+}
+
+/* One cheap look at boot, so the capture sheet is never asked for on a board that cannot store
+   the answer. The reads below catch the same thing, in case a click beats this. */
+async function vcgProbe(){
+  /* sb is built inside an async init further up this file, so at the moment this block runs it is
+     still null. Wait for it the way the app waits for the SDK, or the probe asks nothing and the
+     first person to send a video back gets a sheet the board cannot store. */
+  var t0 = Date.now();
+  while(!sb && Date.now() - t0 < 20000){ await new Promise(function(r){ setTimeout(r, 120); }); }
+  if(!sb) return;
+  try{
+    var r = await sb.from('video_changes').select('id').limit(1);
+    if(r.error) throw r.error;
+    VCG_OFF = false;
+  }catch(e){
+    if(vcgTableMissing(e)){
+      VCG_OFF = true;
+      console.info('[video-changes] the table is not there yet, so the change gate is off. Run migrations/2026-11-30_video_changes_ARM.sql.');
+    }
+  }
+}
+
+async function vcgFetch(pid){
+  if(VCG_OFF === true){ _vcgCache[pid] = []; return []; }
+  var r = await sb.from('video_changes')
+    .select('id,video_project_id,round,name,done,done_by,done_at,seen_by,seen_at')
+    .eq('video_project_id', pid)
+    .order('id', { ascending: true });
+  if(r.error) throw r.error;
+  var rows = r.data || [];
+  _vcgCache[pid] = rows;
+  return rows;
+}
+
+/* Two attempts, then the truth. A list that will not load is not an empty list. */
+async function vcgFetchTwice(pid){
+  try{ return await vcgFetch(pid); }
+  catch(e1){
+    if(vcgTableMissing(e1)){ VCG_OFF = true; _vcgCache[pid] = []; return []; }
+    await new Promise(function(r){ setTimeout(r, 1200); });
+    try{ return await vcgFetch(pid); }
+    catch(e2){
+      if(vcgTableMissing(e2)){ VCG_OFF = true; _vcgCache[pid] = []; return []; }
+      try{ if(window.bbReportDbError) window.bbReportDbError('video_changes','select',e2); }catch(_){}
+      throw e2;
+    }
+  }
+}
+
+/* For the sheet. A failed read here paints nothing and says nothing: the panel is simply absent,
+   and the gate is the place that refuses. */
+async function vcgFetchSoft(pid){
+  if(VCG_OFF === true) return [];
+  try{ return await vcgFetchTwice(pid); }
+  catch(_){ _vcgCache[pid] = null; return null; }
+}
+
+function vcgPanelForSheet(pid){
+  var rows = _vcgCache[pid];
+  if(!rows || !rows.length) return '';
+  return vcgPanelHtml(vcgState(rows), {
+    canTick: vcgCanTick(),
+    headName: videoHeadName(),
+    gateStage: stageLabel(VCG_GATE_STAGE),
+    when: timeAgo
+  });
+}
+
+/* THE CAPTURE SHEET. Three empty lines, type a name, Enter opens the next. Nothing else.
+   Built on vsAsk's furniture (m-sheet, vs-ask-title, vs-ask-bar) so it is the same sheet the
+   team already knows, with a different middle. */
+function vcgAsk(subject, toStage, count){
+  return new Promise(function(resolve){
+    var prev = document.getElementById('vcgAskSheet'); if(prev) prev.remove();
+    var w = document.createElement('div');
+    w.className = 'm-sheet vs-ask vcg-ask';
+    w.id = 'vcgAskSheet';
+    var sub = (count > 1 ? count + ' videos, the same list on each' : subject) + ' &middot; to ' + vcgEsc(stageLabel(toStage));
+    w.innerHTML = '<div class="m-sheet-inner" role="dialog" aria-modal="true" aria-labelledby="vcgAskTitle">'
+      + '<div class="m-sheet-grip"></div>'
+      + '<div class="vs-ask-title" id="vcgAskTitle">What has to change?</div>'
+      + '<div class="vs-ask-sub">' + sub + '</div>'
+      + vcgCaptureHtml([], {})
+      + '<div class="vs-ask-bar"><button type="button" class="btn btn-primary vs-ask-go" data-vcg-go disabled>Send back</button>'
+      + '<button type="button" class="btn btn-ghost vs-ask-cancel" data-close>Cancel</button></div></div>';
+    document.body.appendChild(w);
+
+    var done = false;
+    var go = w.querySelector('[data-vcg-go]');
+    var hint = w.querySelector('#vcgCapHint');
+    function vals(){
+      return Array.prototype.map.call(w.querySelectorAll('[data-vcg-cap]'), function(i){ return i.value; });
+    }
+    function check(){
+      var n = vcgLines(vals()).length;
+      go.disabled = n === 0;
+      go.textContent = n > 1 ? ('Send back with ' + n + ' changes') : 'Send back';
+    }
+    function repaint(keep){
+      var list = w.querySelector('[data-vcg-caplist]');
+      var fresh = document.createElement('div');
+      fresh.innerHTML = vcgCaptureHtml(keep, {});
+      list.replaceWith(fresh.querySelector('[data-vcg-caplist]'));
+      /* The Add button comes and goes with the room for another line, so dropping a row at the
+         ceiling gives the button back instead of stranding the sheet at twelve. */
+      var add = w.querySelector('[data-vcg-add]');
+      var wanted = fresh.querySelector('[data-vcg-add]');
+      if(add && !wanted) add.remove();
+      else if(!add && wanted) w.querySelector('[data-vcg-caplist]').after(wanted);
+      check();
+    }
+    function finish(v){ if(done) return; done = true; w.remove(); resolve(v); }
+
+    w.addEventListener('input', function(e){ if(e.target.closest('[data-vcg-cap]')) check(); });
+    w.addEventListener('keydown', function(e){
+      if(e.key !== 'Enter') return;
+      var box = e.target.closest('[data-vcg-cap]');
+      if(!box) return;
+      e.preventDefault();
+      var all = Array.prototype.slice.call(w.querySelectorAll('[data-vcg-cap]'));
+      var i = all.indexOf(box);
+      if(i > -1 && i < all.length - 1){ all[i+1].focus(); return; }
+      if(all.length >= VCG_MAX_CHANGES){ hint.textContent = VCG_MAX_CHANGES + ' changes is the most one round holds.'; return; }
+      var keep = vals(); keep.push('');
+      repaint(keep);
+      var now = w.querySelectorAll('[data-vcg-cap]');
+      try{ now[now.length-1].focus(); }catch(_){}
+    });
+    w.addEventListener('click', function(e){
+      if(e.target === w || e.target.closest('[data-close]')){ finish(null); return; }
+      var drop = e.target.closest('[data-vcg-drop]');
+      if(drop){
+        var keep = vals();
+        keep.splice(parseInt(drop.dataset.vcgDrop, 10), 1);
+        if(keep.length < 1) keep = [''];
+        repaint(keep);
+        return;
+      }
+      if(e.target.closest('[data-vcg-add]')){
+        var k = vals();
+        if(k.length >= VCG_MAX_CHANGES){ hint.textContent = VCG_MAX_CHANGES + ' changes is the most one round holds.'; return; }
+        k.push('');
+        repaint(k);
+        var now = w.querySelectorAll('[data-vcg-cap]');
+        try{ now[now.length-1].focus(); }catch(_){}
+        return;
+      }
+      if(e.target.closest('[data-vcg-go]')){
+        var names = vcgLines(vals());
+        if(!names.length){ hint.classList.add('err'); return; }
+        finish(names);
+      }
+    });
+    if(window.matchMedia && matchMedia('(pointer:fine)').matches){
+      setTimeout(function(){ try{ w.querySelector('[data-vcg-cap]').focus({ preventScroll: true }); }catch(_){} }, 30);
+    }
+  });
+}
+
+/* Writes the round and hands back the ids it made, so a failed move can take them away again. */
+async function vcgSaveList(pid, names){
+  var round = 1;
+  try{ round = vcgRound(await vcgFetchTwice(pid)) + 1; }
+  catch(e){ throw e; }
+  var rows = names.map(function(n){
+    return { video_project_id: pid, round: round, name: n, done: false, asked_by: currentUser.name };
+  });
+  var r = await sb.from('video_changes').insert(rows).select('id');
+  if(r.error) throw r.error;
+  return (r.data || []).map(function(x){ return x.id; });
+}
+
+async function vcgUnsave(ids){
+  if(!ids || !ids.length) return;
+  try{ await sb.from('video_changes').delete().in('id', ids); }
+  catch(_){}
+}
+
+/* HE HAS READ IT. One update across every row of the round, and only over rows with no reading
+   on them yet, so the second press cannot rub out the first man's name and minute. */
+async function vcgMarkSeen(pid, round){
+  var btn = document.querySelector('[data-vcg-seen]');
+  if(btn){ btn.disabled = true; btn.textContent = 'Saving'; }
+  try{
+    var r = await sb.from('video_changes')
+      .update({ seen_by: currentUser.name, seen_at: new Date().toISOString() })
+      .eq('video_project_id', pid).eq('round', round).is('seen_at', null).select('id');
+    if(r.error) throw r.error;
+    await vcgFetchTwice(pid);
+    await openProjectDetail(pid);
+    toast('Read. Now watch the video, then tick each change.', 'success');
+  }catch(e){
+    if(btn){ btn.disabled = false; }
+    try{ if(window.bbReportDbError) window.bbReportDbError('video_changes','update',e); }catch(_){}
+    toast('That was not saved. Press it again.', 'error');
+  }
+}
+
+/* THE TICK. The pillar rule, word for word: paint on the tap, read the row FRESH, set the one
+   key, write. Never write back the copy the screen opened with. A tick is a toggle, so a stray
+   tap is one tap to undo. */
+async function vcgToggle(id, pid){
+  if(!vcgCanTick()) return;
+  var el = document.querySelector('[data-vcg-tick="' + id + '"]');
+  var was = !!(el && el.classList.contains('vcg-done'));
+  if(el){
+    el.classList.toggle('vcg-done', !was);
+    el.setAttribute('aria-pressed', was ? 'false' : 'true');
+    var box = el.querySelector('.vcg-box');
+    if(box) box.innerHTML = was ? '' : '&#10003;';
+  }
+  try{
+    var fresh = await sb.from('video_changes').select('id,done,seen_at').eq('id', id).single();
+    if(fresh.error) throw fresh.error;
+    if(!fresh.data || !fresh.data.seen_at) throw new Error('not read yet');
+    var now = !fresh.data.done;
+    var up = now
+      ? { done: true, done_by: currentUser.name, done_at: new Date().toISOString() }
+      : { done: false, done_by: null, done_at: null };
+    var w = await sb.from('video_changes').update(up).eq('id', id);
+    if(w.error) throw w.error;
+    await vcgFetchTwice(pid);
+    await openProjectDetail(pid);
+  }catch(e){
+    try{ if(window.bbReportDbError) window.bbReportDbError('video_changes','update',e); }catch(_){}
+    toast('That tick was not saved. Press it again.', 'error');
+    try{ await vcgFetchSoft(pid); await openProjectDetail(pid); }catch(_){}
+  }
+}
+
+/* THE GATE, wrapped around the one writer. moveProject is declared at the top level of this
+   script and this block is pasted at the foot of the same script, so the wrapper is in place
+   before any click can reach it, and every caller, drag and drop, the move menu, bulk move and
+   undo alike, calls the wrapper by name. Decision 105 of 7 October 2026 made moveProject the
+   single door on purpose, and the gate stands in that doorway rather than in four callers.
+   moveProject itself carries a comment pointing here, so a reader of the move code is told. */
+var _vcgInnerMove = moveProject;
+async function vcgMoveGated(project, newStage, pre){
+  if(VCG_OFF === true) return _vcgInnerMove(project, newStage, pre);
+  if(!project || !newStage || project.current_stage === newStage) return _vcgInnerMove(project, newStage, pre);
+  var from = project.current_stage;
+  var undoing = !!BBU.undoing;
+
+  /* The pass on out of Video Head Review. Read the list fresh: a gate that opens because a read
+     failed can be opened by pulling out the network cable. */
+  if(!undoing && vcgIsPassOn(from, newStage)){
+    var rows;
+    try{ rows = await vcgFetchTwice(project.id); }
+    catch(_){
+      var sorry = 'The change list for this video will not load, so it cannot leave ' + stageLabel(from) + ' yet. Check the connection and try again.';
+      if(_bulkRunning) throw new Error(sorry);
+      toast(sorry, 'error');
+      return false;
+    }
+    var no = vcgRefusal(from, newStage, rows, { stageLabel: stageLabel(from) });
+    if(no){
+      if(_bulkRunning) throw new Error(no);
+      toast(no, 'error');
+      return false;
+    }
+  }
+
+  /* The capture on the way into Changes. The list is written FIRST: a video sitting in Changes
+     with no list is a gate standing open, so if the move then fails the rows go away again. */
+  if(!undoing && vcgNeedsCapture(from, newStage)){
+    var names = (pre && pre.vcgNames) || null;
+    if(!names){
+      if(_bulkRunning) throw new Error('A change list is needed to send a video back');
+      names = await vcgAsk(project.title, newStage, 1);
+      if(!names) return false;
+      /* The sheet was open a while: a refresh may have moved the card under it. */
+      var f = getProject(project.id);
+      if(f) project = f;
+      if(project.current_stage !== from){
+        toast('This video moved while the sheet was open. Nothing changed.', 'error');
+        return false;
+      }
+    }
+    var ids = [];
+    try{ ids = await vcgSaveList(project.id, names); }
+    catch(e){
+      /* The table went missing between the probe and here: the feature is off, so the move is
+         the plain old move and the board is not held up by a feature that is not installed. */
+      if(vcgTableMissing(e)){ VCG_OFF = true; return _vcgInnerMove(project, newStage, pre); }
+      try{ if(window.bbReportDbError) window.bbReportDbError('video_changes','insert',e); }catch(_){}
+      var bad = 'The change list was not saved, so the video has not moved. Try again.';
+      if(_bulkRunning) throw new Error(bad);
+      toast(bad, 'error');
+      return false;
+    }
+    var moved = false;
+    try{
+      moved = await _vcgInnerMove(project, newStage, pre);
+    }catch(err){
+      await vcgUnsave(ids);
+      throw err;
+    }
+    if(!moved) await vcgUnsave(ids);
+    else await vcgFetchSoft(project.id);
+    return moved;
+  }
+
+  return _vcgInnerMove(project, newStage, pre);
+}
+moveProject = vcgMoveGated;
+
+vcgInjectCss();
+vcgProbe();
 </script>
 
 <script>
