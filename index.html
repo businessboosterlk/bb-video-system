@@ -6676,6 +6676,18 @@ function hwgCss() {
 
 /* ── P2-monday.js (BB Crew, mould hwg-js-part) ──────────────────── */
 
+/* WHO READS THEM AFTERWARDS. IT IS NOT THE SAME SENTENCE FOR EVERYBODY. The line was fixed
+   text saying Shiara sees them, which was true while only the heads and the SMs had the panel.
+   The moment Thulaib and Shiara were added on 30 Nov 2026 it started telling the CEO that his COO
+   reviews him and telling Shiara that she reviews herself. Found in the live browser before
+   anybody had opened it. Nobody reviews Thulaib, so his line simply stops. */
+function hwgFootWords(){
+  var who = String((typeof hwgWho === 'function' ? hwgWho() : '') || '').trim().toUpperCase();
+  if(who === 'THULAIB') return 'You can change them until tonight.';
+  if(who === 'SHIARA')  return 'You can change them until tonight. After that Thulaib sees them.';
+  return 'You can change them until tonight. After that Shiara sees them.';
+}
+
 function hwgGoalsFormHtml(opts) {
   var o = (opts && typeof opts === 'object' && !Array.isArray(opts)) ? opts : {};
   var dateLabel = typeof o.dateLabel === 'string' ? o.dateLabel : '';
@@ -6733,7 +6745,7 @@ function hwgGoalsFormHtml(opts) {
       '<p class="hwg-note">Write three. All three have to land by Friday. Two out of three is a miss.</p>' +
       rowsHtml +
       '<button class="hwg-btn" id="hwgSaveGoalsBtn" type="button" onclick="hwgSaveGoals()"' + btnDisabled + '>' + hwgEsc(btnText) + '</button>' +
-      '<div class="hwg-foot">You can change them until tonight. After that Shiara sees them.</div>' +
+      '<div class="hwg-foot">' + hwgEsc(hwgFootWords()) + '</div>' +
     '</div>';
 }
 
