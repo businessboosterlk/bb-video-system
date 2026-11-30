@@ -2483,12 +2483,22 @@ function pillar(title,status,note){const txt=status==='green'?'On track':status=
 
 // === USHANE DAILY PILLARS ===
 const USHANE_PILLARS=[
-  {key:'system_update',label:'System Update',sub:'Check all BB systems are running'},
-  {key:'team_check',label:'Team Check',sub:'Touch base with each editor'},
-  {key:'shiara_brief',label:'Shiara Brief',sub:'Brief Shiara on the day'},
-  {key:'shoot_check',label:'Shoot Check',sub:'Confirm today\'s shoots are on track'},
-  {key:'folder_update',label:'Folder Update',sub:'Update Drive folders + raw footage links'},
-  {key:'close_day',label:'Close Day',sub:'Review system + log any issues'},
+  /* SEVEN, DOWN HIS OWN DAY (Thulaib, 29 Nov 2026, design section 2 of
+     ~/bb-systems/team-pillars/DESIGN.md). The six he was already ticking are
+     kept, keys and all, because a key that moves breaks every tick already
+     saved. One is NEW: nothing_unassigned, because eight shot videos had no
+     editor's name on them and nothing in his six looked at that. One is
+     WIDENED: shoot_check now covers next week, because shoot_schedule has
+     never held a row and smm_shoots stops on 11 November, so next week's
+     shoots are written down nowhere. Each row carries the clock time it
+     belongs at and the one thing that breaks when nobody does it. */
+  {key:'system_update',      time:'08:30', label:'Systems check',      sub:'Every BB board and system opened and running',                      breaks:'A broken board costs the whole team a day'},
+  {key:'team_check',         time:'09:00', label:'Editor round',       sub:'Each editor spoken to: what is on the desk, what is stuck',        breaks:'An editor sits idle or drowns and he finds out on Friday'},
+  {key:'nothing_unassigned', time:'09:30', label:'Nothing unassigned', sub:'Every shot video has an editor\'s name on it',                      breaks:'A shot video sits with nobody for 28 days. Two do right now'},
+  {key:'shiara_brief',       time:'10:30', label:'Shiara brief',       sub:'Shiara told what is shooting, editing and due today',              breaks:'Shiara runs the day on yesterday\'s information'},
+  {key:'shoot_check',        time:'11:30', label:'Shoots confirmed',   sub:'Today AND next week confirmed with crew, client and kit',          breaks:'A shoot happens with no crew. Or next week is only in WhatsApp'},
+  {key:'folder_update',      time:'15:00', label:'Folder update',      sub:'Drive folders and raw footage links up to date',                   breaks:'Raw footage cannot be found when the edit starts'},
+  {key:'close_day',          time:'17:30', label:'Close day',          sub:'Task book ticked, stuck list written, issues logged',              breaks:'67 videos went short in November and nobody saw the day it started'},
 ];
 let _pillarCache={};
 function pillarDateStr(){return localDateStr()}
@@ -2559,7 +2569,7 @@ function ushaneDailyPillarsHtml(){
   return `<div class="panel" style="margin-bottom:22px;border:1px solid var(--accent);background:linear-gradient(180deg,var(--accent-soft) 0%,var(--surface) 50%)">
     <div class="panel-head"><div class="panel-title" style="display:flex;align-items:center;gap:10px"><svg class="daily-pillars-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/></svg>Ushane's Daily Pillars</div><div style="display:flex;align-items:center;gap:10px"><span class="text-3 fs-11">${done}/${USHANE_PILLARS.length} done today</span>${mine?'<button class="btn btn-ghost btn-sm" data-ushane-reset>Reset</button>':'<span class="text-3 fs-11" data-pillars-view-only>View only</span>'}</div></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:14px">
-      ${USHANE_PILLARS.map(p=>{const checked=!!s[p.key];return `<div class="up-card ${checked?'up-done':''}" ${mine?`data-ushane-pillar="${p.key}"`:'aria-disabled="true"'} style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;cursor:${mine?'pointer':'default'};transition:all 0.15s;${checked?'opacity:0.55':''}"><div style="width:22px;height:22px;border-radius:50%;border:2px solid ${checked?'var(--accent)':'var(--border-strong)'};background:${checked?'var(--accent)':'transparent'};display:grid;place-items:center;flex-shrink:0;color:white;font-size:13px;font-weight:700">${checked?'✓':''}</div><div style="flex:1"><div style="font-size:13px;font-weight:600;color:var(--text);${checked?'text-decoration:line-through':''}">${esc(p.label)}</div><div style="font-size:11px;color:var(--text-3);margin-top:2px">${esc(p.sub)}</div></div></div>`}).join('')}
+      ${USHANE_PILLARS.map(p=>{const checked=!!s[p.key];return `<div class="up-card ${checked?'up-done':''}" ${mine?`data-ushane-pillar="${p.key}"`:'aria-disabled="true"'} style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;cursor:${mine?'pointer':'default'};transition:all 0.15s;${checked?'opacity:0.55':''}"><div style="width:22px;height:22px;border-radius:50%;border:2px solid ${checked?'var(--accent)':'var(--border-strong)'};background:${checked?'var(--accent)':'transparent'};display:grid;place-items:center;flex-shrink:0;color:white;font-size:13px;font-weight:700">${checked?'✓':''}</div><div style="flex:1"><div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:10px;font-weight:800;color:var(--text-3);letter-spacing:.04em;flex-shrink:0">${esc(p.time)}</span><span style="font-size:13px;font-weight:600;color:var(--text);${checked?'text-decoration:line-through':''}">${esc(p.label)}</span></div><div style="font-size:11px;color:var(--text-3);margin-top:3px">${esc(p.sub)}</div><div style="font-size:10px;color:var(--text-3);opacity:.72;margin-top:3px;line-height:1.35">If skipped: ${esc(p.breaks)}</div></div></div>`}).join('')}
     </div>
   </div>`;
 }
