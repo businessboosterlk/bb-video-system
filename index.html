@@ -7054,6 +7054,21 @@ function hwgMonday(d){
   t.setDate(t.getDate() - (dow - 1));
   return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
 }
+/* THULAIB AND SHIARA, ON HIS OWN ASK OF 30 NOVEMBER 2026: "ADD THE GOALS FOR ME AND SHIARA AS
+   WELL". They are the CEO and the COO, so not one of the four apps calls either of them a head.
+   The Graphic System gives them role `head`, the Dev System `admin` with a title of CEO or COO,
+   the SMM Workspace `CEO` and `COO` and the Video System plain `admin` alongside the three SMM
+   seats. No single role across the four names exactly these two. Widening a role would have
+   handed the panel to whoever else happens to carry it: in the Video System `admin` would have
+   caught Nirvana, Tiana and Hithesh a second time. Their NAMES are the one thing all four apps
+   agree on and USERS in every app already spells them this way. The panel keys on the person and
+   the week like everybody else's, so whichever of the four they open shows the same single row. */
+const HWG_TOP_PAIR = ['THULAIB','SHIARA'];
+function hwgIsTopPair(){
+  /* hwgWho lives below in the app seam. A function declaration hoists, so this is safe. */
+  return HWG_TOP_PAIR.indexOf(String((typeof hwgWho === 'function' ? hwgWho() : '') || '').trim().toUpperCase()) !== -1;
+}
+
 const HWG_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 function hwgDayName(d){ const t = (d instanceof Date && !isNaN(d)) ? d : new Date(); return HWG_DAYS[t.getDay()]; }
 const HWG_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -7339,7 +7354,7 @@ const HWG_AREA = 'video';
 const HWG_THEME = '.hwg-panel,.hwg-strip,.hwg-wrap{--card:var(--surface);--text-1:var(--text)}';
 function hwgWho(){ return currentUser ? currentUser.name : ''; }
 function hwgToast(msg){ toast(msg, 'error'); }
-function hwgIsWeekHead(){ return typeof isVideoHead === 'function' && isVideoHead(); }
+function hwgIsWeekHead(){ return hwgIsTopPair() || (typeof isVideoHead === 'function' && isVideoHead()); }
 /* NOBODY, IN THIS APP, TODAY. The table of which head is in and which is not belongs on one
    screen, not two. In the Graphic System role `head` is exactly Thulaib and Shiara; here `admin`
    is those two plus Nirvana, Tiana and Hithesh, so there is no role that names the right pair.
