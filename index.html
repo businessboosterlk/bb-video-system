@@ -2186,6 +2186,13 @@ async function fetchAll(silent=false){
       _lastRenderSig=_renderSignature();
       renderPage();
     }
+    /* VIDEO CHANGE TICK GATE, 30 Nov 2026 (B16). The chip on each card rides THIS read and no
+       other: the board already refreshes every three minutes and skips entirely while the tab is
+       hidden, so a board nobody is watching asks nothing. Not awaited, because the board is
+       already painted and the chips land a moment later. It paints the chips itself rather than
+       asking for a re-render, because _renderSignature knows nothing about change rows and a
+       silent refresh with no other change would skip the render. */
+    if(typeof vcgChipTick==='function')vcgChipTick();
     if(!window._vsCheckinInit){window._vsCheckinInit=true;setTimeout(vsCheckinMaybeShow,800);}
     return;
   }catch(err){console.error(err);if(!silent)toast('Failed to load data: '+(err.message||''),'error')}
@@ -2973,7 +2980,7 @@ function cardHtml(p){
   const checkbox=PIPELINE_STATE.bulkMode?'<div class="card-checkbox"></div>':'';
   const age=(window.BBAGE?BBAGE.cls(p):''),ageChip=(window.BBAGE?BBAGE.chip(p):'');
   const threadBtn=(!PIPELINE_STATE.bulkMode&&/^[1-9][0-9]{0,14}$/.test(String(p.id)))?`<button type="button" class="card-thread" draggable="false" data-thread-link="${Number(p.id)}">Open thread</button>`:''; /* P1-23 */
-  return `<div class="card pr-${pr} ${bulkClass} ${selClass}${age}" data-pid="${p.id}" ${dr}>${checkbox}${menuBtn}<div class="card-title">${esc(p.title)}</div><div class="card-client">${esc(cl?.name||'— No client —')}</div>${smm?`<div class="card-smm">SMM: ${esc(smm)}</div>`:''}<div class="card-meta"><div class="card-meta-left"><div class="priority-dot priority-${pr}"></div>${p.deadline?`<div class="card-deadline ${ov?'overdue':''}">${fmtDate(p.deadline)}</div>`:''}</div>${ed?`<div class="card-editor-name">${esc(ed.name)}</div>`:'<div class="card-editor-name unassigned">Unassigned</div>'}</div>${ageChip}${threadBtn}${mv}</div>`;
+  return `<div class="card pr-${pr} ${bulkClass} ${selClass}${age}" data-pid="${p.id}" ${dr}>${checkbox}${menuBtn}<div class="card-title">${esc(p.title)}</div><div class="card-client">${esc(cl?.name||'— No client —')}</div>${smm?`<div class="card-smm">SMM: ${esc(smm)}</div>`:''}<div class="card-meta"><div class="card-meta-left"><div class="priority-dot priority-${pr}"></div>${p.deadline?`<div class="card-deadline ${ov?'overdue':''}">${fmtDate(p.deadline)}</div>`:''}</div>${ed?`<div class="card-editor-name">${esc(ed.name)}</div>`:'<div class="card-editor-name unassigned">Unassigned</div>'}</div>${(typeof vcgChipFor==='function'?vcgChipFor(p.id):'')}${ageChip}${threadBtn}${mv}</div>`;
 }
 function openCardMenu(pid,btn){
   // Close any existing menu
@@ -7504,7 +7511,7 @@ async function hwgWrite(row){
    DO NOT EDIT THIS BLOCK BY HAND. It is assembled:
      cd ~/bb-systems/video-change-gate && node build/assemble.mjs > build/block-video.js
      python3 build/install.py --replace
-   The four pure parts are judged by checks/parts-test.mjs. Table: video_changes, one row
+   The five pure parts are judged by checks/parts-test.mjs. Table: video_changes, one row
    per change per round, with the reading recorded on every row of the round.
    ====================================================================================== */
 /* -- P1-css.js ------------------------------------------------------------- */
@@ -7545,8 +7552,8 @@ function vcgCss(){
 .vcg-cap-in:focus{outline:none;border-color:var(--accent)}
 .vcg-cap-drop{flex:none;width:44px;min-height:44px;border:0;background:none;color:var(--text-3);font-size:17px;line-height:1;cursor:pointer;touch-action:manipulation}
 .vcg-cap-add{width:100%;justify-content:center;min-height:44px;touch-action:manipulation}
-.vcg-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:20px;background:var(--amber-soft);color:var(--amber);font-size:10.5px;font-weight:800;letter-spacing:.04em;white-space:nowrap}
-.vcg-chip.vcg-chip-done{background:var(--green-soft);color:var(--green)}
+.vcg-card-chip{display:inline-block;margin-top:9px;margin-right:8px;max-width:100%;box-sizing:border-box;padding:3px 9px;border-radius:20px;background:var(--surface-3);border:1px solid var(--border-strong);color:var(--text-2);font-size:10.5px;line-height:1.3;font-weight:800;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcg-card-chip.vcg-card-chip-unread{background:var(--amber-soft);border-color:var(--amber);color:var(--amber)}
 @media (max-width:760px){
   .vcg-panel{padding:14px;border-radius:11px;margin-bottom:14px}
   .vcg-list{grid-template-columns:minmax(0,1fr);gap:8px}
@@ -7559,6 +7566,7 @@ function vcgCss(){
   .vcg-cap-in{min-height:48px;font-size:16px}
   .vcg-cap-drop{width:40px;min-height:48px}
   .vcg-cap-add{min-height:48px}
+  .vcg-card-chip{font-size:11px;padding:4px 10px;margin-top:8px;margin-right:6px}
 }`;
 }
 
@@ -7754,6 +7762,59 @@ function vcgRefusal(from, to, changes, o){
       + vcgPlural(open,'is','are') + ' still open on this video. Tick each one by its name before it leaves ' + stage + '.';
   }
   return null;
+}
+
+/* -- P5-chip.js ------------------------------------------------------------- */
+
+/* PART 5: the chip on the board card. Added 30 November 2026, bb_pending 2444, Thulaib's answer
+   "build it". Build 1 left it out on purpose and wrote the reason as DECISION B4: a chip needs the
+   count for every card on the board, which is a second data path kept fresh beside the fresh per
+   video read the gate already makes. B16 is how that was solved without a second rhythm. This file
+   is the half that can be judged: state in, a chip or an empty string out.
+
+   PRIOR ART, in this same app. `BBAGE.chip(p)` already draws a small chip on the board card with
+   the long sentence in its `title`, and `cardHtml` already prints it beside the move button. The
+   shape is taken from it: an inline block, its own `title`, and nothing to press. A chip is a
+   signpost. The gate is what refuses, and the gate reads for itself.
+
+   WHAT IT NEVER DOES. It never shows a video whose latest round is finished, so a card goes quiet
+   the moment the last change is ticked. It is never a button: there is nothing to press on a card
+   and a thing that looks pressable but is not is a lie, which L-VID-060 said once already. */
+
+
+/* The words on the chip. Empty when there is nothing open, which is what keeps a finished video's
+   card clean. Unread counts the whole round, because none of it can be ticked yet. Read counts
+   what is still open, which is the number Thulaib asked for. */
+function vcgChipWord(st){
+  if(!st || !st.total) return '';
+  var open = st.total - st.done;
+  if(open < 1) return '';
+  if(!st.seen) return st.total + ' ' + vcgPlural(st.total, 'change', 'changes') + ' to read';
+  return open + ' ' + vcgPlural(open, 'change', 'changes') + ' open';
+}
+
+/* The long sentence, on hover at the desk and read out by a screen reader. Same noun and verb rule
+   as the panel and the refusal: the noun follows the total and the verb follows what is open. */
+function vcgChipTitle(st){
+  if(!st || !st.total) return '';
+  var open = st.total - st.done;
+  var noun = vcgPlural(st.total, 'change', 'changes');
+  if(!st.seen){
+    return st.total + ' ' + noun + ' on this video. The list has not been read yet. Open the video to read it, then tick each change by its name.';
+  }
+  return open + ' of ' + st.total + ' ' + noun + ' ' + vcgPlural(open, 'is', 'are')
+    + ' still open. Open the video to tick ' + vcgPlural(open, 'it', 'them') + ' off by name.';
+}
+
+/* `data-vcg-chip` is how the one card is repainted after a tick without redrawing the board. */
+function vcgChipHtml(st, o){
+  var word = vcgChipWord(st);
+  if(!word) return '';
+  var opts = o || {};
+  var cls = 'vcg-card-chip' + (st.seen ? '' : ' vcg-card-chip-unread');
+  if(opts.extraClass) cls += ' ' + opts.extraClass;
+  return '<div class="' + cls + '" data-vcg-chip="' + vcgEsc(opts.pid == null ? '' : opts.pid) + '" title="'
+    + vcgEsc(vcgChipTitle(st)) + '">' + vcgEsc(word) + '</div>';
 }
 
 /* -- WIRING.js ------------------------------------------------------------- */
@@ -7990,6 +8051,7 @@ async function vcgMarkSeen(pid, round){
     if(r.error) throw r.error;
     await vcgFetchTwice(pid);
     await openProjectDetail(pid);
+    vcgChipPaint(pid);
     toast('Read. Now watch the video, then tick each change.', 'success');
   }catch(e){
     if(btn){ btn.disabled = false; }
@@ -8023,11 +8085,131 @@ async function vcgToggle(id, pid){
     if(w.error) throw w.error;
     await vcgFetchTwice(pid);
     await openProjectDetail(pid);
+    vcgChipPaint(pid);
   }catch(e){
     try{ if(window.bbReportDbError) window.bbReportDbError('video_changes','update',e); }catch(_){}
     toast('That tick was not saved. Press it again.', 'error');
     try{ await vcgFetchSoft(pid); await openProjectDetail(pid); }catch(_){}
   }
+}
+
+/* THE CHIP ON THE BOARD CARD, DECISION B16 of 30 November 2026, bb_pending 2444.
+   Build 1 refused this as B4 and the refusal was right: a chip needs the count for every card on
+   the board, and that is a second data path to keep fresh beside the per video fresh read the gate
+   already makes. Here is the honest answer to it.
+
+   It is a second READ. It is not a second RHYTHM. It rides fetchAll, which the board already runs
+   every three minutes and skips altogether while the tab is hidden, so a board nobody is looking
+   at asks the database nothing. No timer of its own. Two short reads on a rhythm the board already
+   keeps, which is why this is not the hammering B4 refused.
+
+   The count is never worked out in here. Both reads hand their rows to vcgState, the same one
+   function the panel and the refusal use, so the card, the sheet and the refusal cannot disagree
+   about a round.
+
+   The freshest copy wins. A video opened this session already has its own fresh rows in
+   _vcgCache, put there by the read the gate makes anyway, so a tick shows on the card at once
+   instead of waiting for the board's next turn. */
+var _vcgChips = {};
+var _vcgChipAt = 0;
+
+/* The database hands over 1,000 rows at most and says nothing about the rest, so a list read is
+   paged. In the normal week this loop runs once. */
+async function vcgPageAll(build){
+  var out = [], from = 0, size = 1000;
+  for(;;){
+    var r = await build().range(from, from + size - 1);
+    if(r.error) throw r.error;
+    var got = r.data || [];
+    out = out.concat(got);
+    if(got.length < size) return out;
+    from += size;
+    if(from >= 20000) return out;   /* a stop, never a silent loop */
+  }
+}
+
+async function vcgChipRefresh(force){
+  if(VCG_OFF === true || !sb) return;
+  var now = Date.now();
+  if(!force && now - _vcgChipAt < 20000) return;   /* two calls in a breath are one read */
+  _vcgChipAt = now;
+  try{
+    /* READ ONE: which videos carry an open change at all. One short column, open rows only, so
+       the work is bounded by what the team still owes and never by the history of the table. */
+    var open = await vcgPageAll(function(){
+      return sb.from('video_changes').select('video_project_id').eq('done', false)
+        .order('video_project_id', { ascending: true });
+    });
+    var ids = [];
+    open.forEach(function(r){ if(ids.indexOf(r.video_project_id) < 0) ids.push(r.video_project_id); });
+    var rowsBy = {};
+    /* READ TWO: every row of those few videos. The round in play is the highest round, so a video
+       whose latest round is finished has to go quiet even while an older round still holds an open
+       row, and only the whole history of that video can say which. The ids go in blocks of 200 so
+       the request line never grows long. */
+    for(var i = 0; i < ids.length; i += 200){
+      var block = ids.slice(i, i + 200);
+      var rows = await vcgPageAll(function(){
+        return sb.from('video_changes').select('id,video_project_id,round,done,seen_at')
+          .in('video_project_id', block).order('id', { ascending: true });
+      });
+      rows.forEach(function(r){ (rowsBy[r.video_project_id] = rowsBy[r.video_project_id] || []).push(r); });
+    }
+    var out = {};
+    Object.keys(rowsBy).forEach(function(pid){ out[pid] = vcgState(rowsBy[pid]); });
+    _vcgChips = out;
+  }catch(e){
+    if(vcgTableMissing(e)){ VCG_OFF = true; _vcgChips = {}; return; }
+    /* A read that failed leaves the chips exactly as they were. A chip is a signpost, never the
+       gate: the gate reads for itself and refuses on a read it cannot make, so a stale signpost
+       can never let a video through. */
+  }
+}
+
+function vcgChipFor(pid){
+  if(VCG_OFF === true) return '';
+  var mine = _vcgCache[pid];
+  var st = Array.isArray(mine) ? vcgState(mine) : _vcgChips[pid];
+  if(!st) return '';
+  return vcgChipHtml(st, { pid: pid });
+}
+
+/* One card repainted in place. A tick inside the sheet must show on the card behind it, and
+   redrawing the whole board to move one chip would throw away a drag in progress and scroll the
+   column back to the top. */
+function vcgChipPaint(pid){
+  var want = vcgChipFor(pid);
+  var cards = document.querySelectorAll('.card[data-pid="' + pid + '"]');
+  Array.prototype.forEach.call(cards, function(card){
+    var now = card.querySelector('[data-vcg-chip]');
+    if(now && !want){ now.remove(); return; }
+    if(now && want){ now.outerHTML = want; return; }
+    if(!now && want){
+      var holder = document.createElement('div');
+      holder.innerHTML = want;
+      var el = holder.firstChild;
+      var age = card.querySelector('.bb-age-chip');
+      if(age) card.insertBefore(el, age); else card.appendChild(el);
+    }
+  });
+}
+
+/* Only the videos that have a change, plus any card still carrying a chip, which is how a chip
+   gets taken off a card that has gone quiet. Never a pass over all 468 cards on the board. */
+function vcgChipPaintAll(){
+  var ids = {};
+  Object.keys(_vcgChips).forEach(function(k){ ids[k] = 1; });
+  Object.keys(_vcgCache).forEach(function(k){ ids[k] = 1; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-vcg-chip]'), function(el){
+    var v = el.getAttribute('data-vcg-chip');
+    if(v) ids[v] = 1;
+  });
+  Object.keys(ids).forEach(function(pid){ vcgChipPaint(pid); });
+}
+
+/* What fetchAll calls, so the chips move with the board's own read and nothing else. */
+function vcgChipTick(){
+  return vcgChipRefresh().then(function(){ vcgChipPaintAll(); }).catch(function(){});
 }
 
 /* THE GATE, wrapped around the one writer. moveProject is declared at the top level of this
@@ -8098,7 +8280,7 @@ async function vcgMoveGated(project, newStage, pre){
       throw err;
     }
     if(!moved) await vcgUnsave(ids);
-    else await vcgFetchSoft(project.id);
+    else { await vcgFetchSoft(project.id); vcgChipPaint(project.id); }
     return moved;
   }
 
@@ -8106,8 +8288,24 @@ async function vcgMoveGated(project, newStage, pre){
 }
 moveProject = vcgMoveGated;
 
+/* AND THE BOARD'S OWN RENDERER, wrapped for the same reason the move is: one door.
+   cardHtml draws the chip itself, so a render is where a chip normally appears, and that covers
+   the three minute read and every ordinary redraw. It does NOT cover the breath after a move: the
+   move writes its rows, paints the board and only then does the fresh read land, so the card it
+   just painted was built from the copy before the write. Seen on the live board on 30 November:
+   three changes were written, the card moved to Changes and carried no chip until something else
+   redrew it. Painting again the moment a render finishes closes that, whichever lands first. */
+if(typeof renderPipeline === 'function'){
+  var _vcgInnerRenderPipeline = renderPipeline;
+  renderPipeline = function(){
+    var out = _vcgInnerRenderPipeline.apply(this, arguments);
+    try{ vcgChipPaintAll(); }catch(_){}
+    return out;
+  };
+}
+
 vcgInjectCss();
-vcgProbe();
+vcgProbe().then(function(){ return vcgChipRefresh(true); }).then(function(){ vcgChipPaintAll(); }).catch(function(){});
 </script>
 
 <script>
