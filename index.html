@@ -180,6 +180,13 @@ a:hover{text-decoration:underline}
 .three-col{display:grid;grid-template-columns:2fr 1fr;gap:14px}
 @media(max-width:1100px){.two-col,.three-col{grid-template-columns:1fr}}
 .filters{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center}
+/* Tasks by client, the strip above the list (2 Dec 2026, L-VID-075). Desk wraps, phone slides. */
+.vs-cl-strip{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.vs-cl-chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 12px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.vs-cl-chip b{font-weight:700;font-variant-numeric:tabular-nums}
+.vs-cl-chip .late{color:var(--red);font-size:12px;font-weight:600}
+.vs-cl-chip.on{border-color:var(--accent);background:var(--surface-2)}
+@media(max-width:768px){.vs-cl-strip{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}.vs-cl-chip{min-height:44px;flex:0 0 auto}}
 .filter-input,.filter-select{background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:8px 12px;color:var(--text);font-size:13px;min-width:160px}
 .filter-input{flex:1;min-width:200px}
 .filter-input:focus,.filter-select:focus{outline:none;border-color:var(--accent)}
@@ -4040,6 +4047,30 @@ function vsTaskOwner(t){
   const m={th:'Thulaib',sh:'Shiara',both:'Thulaib and Shiara',smm:'SMM team',gd:'Graphic team',graphic:'Graphic team',video:'Video team',video_head:'Ushane'};
   return m[k]||k.charAt(0).toUpperCase()+k.slice(1);
 }
+/* A CLIENT'S TASKS, SEEN WHERE THE CLIENT IS (Thulaib, 2 Dec 2026, L-VID-075). His words: everyone
+   needs to see whatever is on the task book per client. The rows were always on the Tasks page behind a
+   dropdown, and the client's own page held no tasks at all, so a person who opened a client saw none.
+   Two views of the SAME rows in DATA.tasks, no second read: a strip of clients with their open count
+   above the Tasks list, and a Tasks section on the client page. An editor still sees only their own,
+   the rule the Tasks page already keeps. */
+function vsClientTasks(cid){
+  const me=String((currentUser&&currentUser.name)||'').toLowerCase();
+  return (DATA.tasks||[]).filter(t=>Number(t.client_id)===Number(cid)&&!vsTaskDone(t)&&!t.cancelled_at&&(!isEditor()||vsTaskOwnerKey(t)===me))
+    .sort((a,b)=>String(vsTaskDue(a)||'9999').localeCompare(String(vsTaskDue(b)||'9999')));
+}
+function vsTaskLate(t){const d=vsTaskDue(t);return !!(d&&isOverdue(d))}
+function vsClientTasksSection(cid){
+  const rows=vsClientTasks(cid),late=rows.filter(vsTaskLate).length;
+  return `<div class="detail-section" id="vsClientTasks"><div class="detail-section-title">Tasks (${rows.length} open${late?`, ${late} late`:''}) <span class="muted fs-11" style="font-weight:400">· the task book every system shares</span></div>
+    ${rows.length?`<table class="tbl"><thead><tr><th></th><th>Task</th><th>Whose</th><th>Due</th></tr></thead><tbody>${rows.map(t=>{const due=vsTaskDue(t);return `<tr><td><input type="checkbox" data-ctask-tick="${t.id}" aria-label="Mark done"></td><td><strong>${esc(t.title||t.text)}</strong></td><td>${esc(vsTaskOwner(t))}</td><td style="${vsTaskLate(t)?'color:var(--red)':''}">${due?fmtDate(due):'<span class="muted">No date</span>'}</td></tr>`}).join('')}</tbody></table>
+    <div style="margin-top:10px"><button class="btn btn-secondary" data-ctask-all="${cid}">Open these in Tasks</button></div>`:'<div class="muted fs-12" style="margin-top:8px">No open tasks on this client.</div>'}
+  </div>`;
+}
+function vsClientStrip(openAll,clientOpts){
+  const chips=clientOpts.map(c=>{const mine=openAll.filter(t=>Number(t.client_id)===Number(c.id));return {c:c,n:mine.length,late:mine.filter(vsTaskLate).length}}).sort((a,b)=>b.n-a.n||String(a.c.name).localeCompare(String(b.c.name)));
+  if(!chips.length)return '';
+  return `<div class="vs-cl-strip" id="vsClStrip" aria-label="Tasks by client">${chips.map(x=>`<button type="button" class="vs-cl-chip${VS_TASK_F.client===String(x.c.id)?' on':''}" data-cl-chip="${x.c.id}" aria-pressed="${VS_TASK_F.client===String(x.c.id)}">${esc(x.c.name)} <b>${x.n}</b>${x.late?`<span class="late">${x.late} late</span>`:''}</button>`).join('')}</div>`;
+}
 function renderTasks(){
   $('#pageActions').innerHTML='<button class="btn btn-ghost" data-action="refresh">↻</button><button class="btn btn-primary" data-action="new">+ New Task</button>';
   $('#pageActions').onclick=e=>{if(e.target.closest('[data-action="refresh"]'))fetchAll();if(e.target.closest('[data-action="new"]'))openTaskForm()};
@@ -4065,6 +4096,7 @@ function renderTasks(){
     <select class="filter-select" id="tfWho" aria-label="Whose"><option value="">Everyone</option>${whoOpts.map(k=>`<option value="${esc(k)}" ${VS_TASK_F.who===k?'selected':''}>${esc(vsTaskOwner({assign:k}))}</option>`).join('')}</select>
   </div>`;
   $('#pageContent').innerHTML=`<div class="page-head"><div><div class="page-title">Tasks</div><div class="page-sub">${isEditor()?'Your tasks':'Every client task and the video team list'} · ${todo.length} to do · ${done.length} done</div></div></div>
+    ${isEditor()?'':vsClientStrip(openAll,clientOpts)}
     ${taskFilters}
     <div class="panel"><div class="panel-head"><div class="panel-title">To Do</div></div>
       ${todo.length?`<table class="tbl"><thead><tr><th></th><th>Task</th><th>Client</th><th>Whose</th><th>Priority</th><th>Due</th><th></th></tr></thead><tbody>${todo.map(t=>{const cl=getClient(t.client_id);const due=vsTaskDue(t);const ov=due&&isOverdue(due);return `<tr><td><input type="checkbox" data-toggle-task="${t.id}"></td><td>${esc(t.title||t.text||'')}<div class="vs-sub muted">${esc(cl?.name||'No client')} · ${esc(vsTaskOwner(t))}</div></td><td class="muted">${esc(cl?.name||'—')}</td><td>${esc(vsTaskOwner(t))}</td><td><span class="tag ${t.priority==='urgent'?'red':t.priority==='high'?'amber':'blue'}">${t.priority||'medium'}</span></td><td class="${ov?'':'muted'}" style="${ov?'color:var(--red)':''}">${due?fmtDate(due):'—'}</td><td><button class="btn btn-ghost btn-sm" data-edit-task="${t.id}">Edit</button></td></tr>`}).join('')}</tbody></table>`:'<div class="panel-body text-3" style="text-align:center;font-style:italic">All caught up</div>'}
@@ -4075,6 +4107,7 @@ function renderTasks(){
   if(tfC)tfC.onchange=()=>{VS_TASK_F.client=tfC.value;renderTasks()};
   if(tfW)tfW.onchange=()=>{VS_TASK_F.who=tfW.value;renderTasks()};
   $('#pageContent').onclick=async e=>{
+    const chip=e.target.closest('[data-cl-chip]');if(chip){VS_TASK_F.client=VS_TASK_F.client===chip.dataset.clChip?'':chip.dataset.clChip;renderTasks();return}
     const tg=e.target.closest('[data-toggle-task]');if(tg){const id=parseInt(tg.dataset.toggleTask);try{await vsTickTask(id,true);await fetchAll()}catch(_){toast('Failed','error')}}
     const ed=e.target.closest('[data-edit-task]');if(ed){const id=parseInt(ed.dataset.editTask);openTaskForm(DATA.tasks.find(t=>t.id===id))}
   };
@@ -5024,6 +5057,7 @@ function openClientDetail(cid){
   </div>`;
   const html=`<div class="modal-backdrop" id="modal"><div class="modal modal-large"><div class="modal-header"><div><div class="modal-title">${esc(c.name)}</div><div class="modal-sub">${proj.length} total · ${active.length} active · ${done.length} completed</div></div><button class="modal-close" data-close>&times;</button></div><div class="modal-body">
     ${clientMonthStrip(cid)}
+    ${vsClientTasksSection(cid)}
     ${planHtml}
     ${shootsHtml}
     <div class="detail-section"><div class="detail-section-title">Active Projects (${active.length})</div>
@@ -5034,6 +5068,10 @@ function openClientDetail(cid){
   $('#modalRoot').innerHTML=html;
   $('#modalRoot').onclick=e=>{
     if(e.target.closest('[data-close]')){closeModal();return}
+    const ct=e.target.closest('[data-ctask-tick]');
+    if(ct){ct.disabled=true;vsTickTask(parseInt(ct.dataset.ctaskTick),true).then(()=>fetchAll()).then(()=>openClientDetail(cid)).catch(()=>{ct.disabled=false;ct.checked=false;toast('Failed','error')});return}
+    const ca=e.target.closest('[data-ctask-all]');
+    if(ca){VS_TASK_F.client=String(ca.dataset.ctaskAll);closeModal();navTo('tasks');return}
     const sv=e.target.closest('[data-save-qp]');
     if(sv){
       const cid=parseInt(sv.dataset.saveQp);
@@ -7853,7 +7891,14 @@ var _vcgCache = {};
    stuck on the morning this shipped. A missing table is not a failed read. It is a system that
    does not have this feature yet, and the day the migration runs the gate comes alive on the next
    page load with nothing to deploy. */
-var VCG_OFF = null;
+/* STOOD DOWN ON THE BOARD (Thulaib, 2 Dec 2026, L-VID-074). His words: remove the three lines asked
+   for when Ushane moves a tile, stop the tick list on the tile, and keep the ticking in the video's
+   own chat only. So the gate is OFF here for everyone: no capture sheet on a move, no panel in the
+   video sheet, no refusal out of Video Head Review and no chip on the card. This is the same state
+   the board ran in while the table did not exist, which was pressed and proven on 30 Nov. The
+   video_changes table and its rows are left exactly as they are. Do not set this back to null or
+   false without his word: null means "ask the database", and the database now says yes. */
+var VCG_OFF = true;
 
 function vcgTableMissing(e){
   if(!e) return false;
@@ -7868,6 +7913,7 @@ async function vcgProbe(){
   /* sb is built inside an async init further up this file, so at the moment this block runs it is
      still null. Wait for it the way the app waits for the SDK, or the probe asks nothing and the
      first person to send a video back gets a sheet the board cannot store. */
+  if(VCG_OFF === true) return;   /* stood down on the board, 2 Dec 2026: never ask, never switch on */
   var t0 = Date.now();
   while(!sb && Date.now() - t0 < 20000){ await new Promise(function(r){ setTimeout(r, 120); }); }
   if(!sb) return;
