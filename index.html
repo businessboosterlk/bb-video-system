@@ -722,7 +722,7 @@ body:has(.m-sheet,.modal-backdrop) #bbpush-pill{display:none!important}
 /* ═══════════════ WEEKLY PLAN ═══════════════ */
 /* === WEEKLY PLAN GRID === */
 .wp-grid-wrap{overflow-x:auto;border-radius:12px;border:1px solid var(--border-strong)}
-.wp-grid-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:700px}
+.wp-grid-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:820px}
 .wp-grid-table thead tr{background:var(--surface-2)}
 .wp-grid-table th{padding:12px 14px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-2);border-bottom:2px solid var(--border-strong);border-right:1px solid var(--border);text-align:left}
 .wp-grid-table th:last-child{border-right:none}
@@ -749,8 +749,8 @@ body:has(.m-sheet,.modal-backdrop) #bbpush-pill{display:none!important}
    column left the text 17px wide, so "NOT AVA" wrapped one letter per line and
    the whole plan was unreadable on a phone. The table already scrolls sideways,
    so the honest fix is to give a day column enough room for what is now in it:
-   editor 110px plus five days at 150px. Measured, not guessed. */
-@media(max-width:768px){.wp-grid-table{min-width:860px!important}}
+   editor 110px plus six days at 150px. Measured, not guessed. */
+@media(max-width:768px){.wp-grid-table{min-width:1010px!important}}
 .wp-item-next{flex:none;opacity:0;border:none;background:none;color:var(--text-3);cursor:pointer;padding:0 2px;line-height:1;border-radius:5px;transition:opacity .12s}
 .wp-item:hover .wp-item-next{opacity:1}
 .wp-item-next:hover{color:var(--accent);background:var(--surface-3)}
@@ -5610,8 +5610,8 @@ function wpEditors(){
   }catch(e){}
   return out;
 }
-const WP_DAYS_FULL = ['Monday','Tuesday','Wednesday','Thursday','Friday'];
-const WP_DAYS_SHORT = ['MON','TUE','WED','THU','FRI'];
+const WP_DAYS_FULL = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const WP_DAYS_SHORT = ['MON','TUE','WED','THU','FRI','SAT'];
 let wpWeekStart = null;
 let _wpCells = {};
 let _wpCurStatus = 'pending';
@@ -5749,12 +5749,12 @@ function wpWeekStats(){
      cutting jobs and no brackets reads "0 of 0" and looks like no cutting was
      planned at all. Read LANDMINES.md L-VID-032. */
   const blank=function(){return {vidDone:0,vidPlan:0,cutDone:0,cutPlan:0,cutJobs:0,cutJobsDone:0,shoots:0,open:0,behind:0}};
-  const day=[null,blank(),blank(),blank(),blank(),blank()];
+  const day=[null,blank(),blank(),blank(),blank(),blank(),blank()];
   const per={};
   const today=new Date();today.setHours(0,0,0,0);
   wpEditors().forEach(function(ed){
     per[ed]=blank();
-    for(let d=1;d<=5;d++){
+    for(let d=1;d<=6;d++){
       const c=_wpCells[ed+'-'+d];if(!c)continue;
       const dd=new Date(wpWeekStart);dd.setDate(dd.getDate()+d-1);
       wpItems(c.content).forEach(function(it){
@@ -5771,7 +5771,7 @@ function wpWeekStats(){
     }
   });
   const week=blank();
-  for(let d=1;d<=5;d++)Object.keys(week).forEach(function(k){week[k]+=day[d][k]});
+  for(let d=1;d<=6;d++)Object.keys(week).forEach(function(k){week[k]+=day[d][k]});
   return {day:day,per:per,week:week};
 }
 /* The ticks drive the cell status, so the carry-over panel and every other
@@ -6013,7 +6013,7 @@ function wpGridRender(){
     <tbody>
       ${visible.map(ed=>`<tr class="wp-editor-row">
         <td class="wp-editor-name">${ed}</td>
-        ${[1,2,3,4,5].map(d=>{
+        ${[1,2,3,4,5,6].map(d=>{
           const cell=_wpCells[ed+'-'+d];
           const content=cell?.content||'';
           const status=cell?.status||'pending';
@@ -6034,7 +6034,7 @@ function wpGridRender(){
                 (wpCanTick(ed)?`<span class="wp-item-box" onclick="event.stopPropagation();wpToggleItem('${ed}',${d},${ix})" title="${it.fin?'Mark not done':'Mark all done'}">${vicon('check',12)}</span>`:'')+
                 `<span class="wp-item-txt">${esc(it.text)}</span>`+
                 (it.planned>1?(wpCanTick(ed)?`<button class="wp-item-n${part?' part':''}${it.fin?' fin':''}" onclick="event.stopPropagation();wpPickCount('${ed}',${d},${ix})" title="How many of these are done">${it.done}/${it.planned}</button>`:`<span class="wp-item-n static">${it.done}/${it.planned}</span>`):'')+
-                ((canEdit&&d<5&&!it.fin)?`<button class="wp-item-next" onclick="event.stopPropagation();wpMoveItemNextDay('${ed}',${d},${ix})" title="${it.planned>1&&it.done>0?'Move what is left to the next day':'Move to the next day'}">${vicon('send',12)}</button>`:'')+
+                ((canEdit&&d<6&&!it.fin)?`<button class="wp-item-next" onclick="event.stopPropagation();wpMoveItemNextDay('${ed}',${d},${ix})" title="${it.planned>1&&it.done>0?'Move what is left to the next day':'Move to the next day'}">${vicon('send',12)}</button>`:'')+
               `</div>`+
               (picking?`<div class="wp-cnt-pick" onclick="event.stopPropagation()"><span class="wp-cnt-lbl">done</span>${Array.from({length:it.planned+1},function(_,k){return `<button class="${k===it.done?'on':''}" onclick="event.stopPropagation();wpSetCount('${ed}',${d},${ix},${k})">${k}</button>`}).join('')}</div>`:'');
             }).join('')}</div>
@@ -6054,16 +6054,16 @@ function wpGridRender(){
     <tfoot>
       <tr class="wp-total-row">
         <td class="wp-editor-name" style="color:var(--accent);font-size:11px">EDITED<div class="wp-tot-sub">done / planned</div></td>
-        ${[1,2,3,4,5].map(d=>{const D=WS.day[d];return `<td class="wp-total-cell">${D.vidPlan>0?`<span class="wp-tot-big">${D.vidDone}</span><span class="wp-of">/${D.vidPlan}</span>`:'—'}</td>`}).join('')}
+        ${[1,2,3,4,5,6].map(d=>{const D=WS.day[d];return `<td class="wp-total-cell">${D.vidPlan>0?`<span class="wp-tot-big">${D.vidDone}</span><span class="wp-of">/${D.vidPlan}</span>`:'—'}</td>`}).join('')}
         <td class="wp-total-cell wp-week-cell"><span class="wp-tot-big">${WS.week.vidDone}</span><span class="wp-of">/${WS.week.vidPlan}</span></td>
       </tr>
       <tr class="wp-total-row wp-total-cut">
         <td class="wp-editor-name" style="color:var(--text-2);font-size:11px">CUT &amp; GRADED</td>
-        ${[1,2,3,4,5].map(d=>{const D=WS.day[d];return `<td class="wp-total-cell">${D.cutPlan>0?`<span class="wp-tot-big cut">${D.cutDone}</span><span class="wp-of">/${D.cutPlan}</span>`:'—'}</td>`}).join('')}
+        ${[1,2,3,4,5,6].map(d=>{const D=WS.day[d];return `<td class="wp-total-cell">${D.cutPlan>0?`<span class="wp-tot-big cut">${D.cutDone}</span><span class="wp-of">/${D.cutPlan}</span>`:'—'}</td>`}).join('')}
         <td class="wp-total-cell wp-week-cell">${WS.week.cutPlan?`<span class="wp-tot-big cut">${WS.week.cutDone}</span><span class="wp-of">/${WS.week.cutPlan}</span>`:'&mdash;'}</td>
       </tr>
       <tr class="wp-grand-total-row">
-        <td colspan="7" style="text-align:right;padding:12px 20px;font-size:13px;font-weight:700;color:var(--accent)">
+        <td colspan="8" style="text-align:right;padding:12px 20px;font-size:13px;font-weight:700;color:var(--accent)">
           EDITED THIS WEEK <span style="font-size:18px;font-weight:900">${WS.week.vidDone}</span><span class="wp-of" style="font-size:13px"> of ${WS.week.vidPlan}</span>
           <span style="color:var(--text-3);margin:0 10px">&middot;</span>
           <span style="color:var(--text-2)">CUT &amp; GRADED ${WS.week.cutPlan?`<span style="font-size:18px;font-weight:900;color:var(--text)">${WS.week.cutDone}</span><span class="wp-of" style="font-size:13px"> of ${WS.week.cutPlan}</span>`:`<span style="font-size:18px;font-weight:900;color:var(--text)">${WS.week.cutJobsDone}</span><span class="wp-of" style="font-size:13px"> of ${WS.week.cutJobs} job${WS.week.cutJobs===1?'':'s'}</span>`}</span>
@@ -6225,10 +6225,10 @@ async function wpCarryAct(id,action,silent){
     }else if(action==='move'){
       /* TODAY, not the same weekday. Friday's leftovers used to land on THIS
          Friday, four days away, so Ushane was retyping them onto Monday by
-         hand. Unfinished work is due now. A weekend lands it on Monday. */
+         hand. Unfinished work is due now. Sunday lands it on Monday. */
       const ws=_wpKeyInUse||localDateStr(wpWeekStart);
       const wd=new Date().getDay();
-      const day=(wd>=1&&wd<=5)?wd:1;
+      const day=(wd>=1&&wd<=6)?wd:1;
       const key=c.editor_name+'-'+day;
       const target=_wpCells[key];
       const have=target?wpItems(target.content).map(function(it){return it.text.toUpperCase()}):[];
@@ -6346,11 +6346,11 @@ async function wpToggleItem(editor,day,idx){
     wpGridRender();
   }catch(err){toast('Could not save','error');if(window.bbReportDbError)window.bbReportDbError('weekly_plan_cells','toggle',err);}
 }
-/* Move one line to the next day, same person. Monday to Thursday only: a
-   Friday leftover belongs to NEXT WEEK, which the carry-over panel owns, and
+/* Move one line to the next day, same person. Monday to Friday only: a
+   Saturday leftover belongs to NEXT WEEK, which the carry-over panel owns, and
    two features writing the same move is how data gets duplicated. */
 async function wpMoveItemNextDay(editor,day,idx){
-  if(day>=5)return;
+  if(day>=6)return;
   const cell=_wpCells[editor+'-'+day];if(!cell)return;
   const items=wpItems(cell.content);
   const moving=items[idx];if(!moving)return;
@@ -10170,7 +10170,7 @@ async function runSelfTest(){
       the people, or the footer and the WEEK column would disagree. */
    if(typeof wpWeekStats==='function'&&wpWeekStart){
      const WS=wpWeekStats();
-     const byDay=[1,2,3,4,5].reduce(function(t,d){return t+WS.day[d].vidDone},0);
+     const byDay=[1,2,3,4,5,6].reduce(function(t,d){return t+WS.day[d].vidDone},0);
      const byPerson=Object.keys(WS.per).reduce(function(t,k){return t+WS.per[k].vidDone},0);
      const cells=Object.keys(_wpCells||{}).length;
      ok('Plan: the week total is the sum of the days and of the people',

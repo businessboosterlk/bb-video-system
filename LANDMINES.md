@@ -2422,3 +2422,7 @@ answered in the browser. Checks: `myscore-recount.mjs` and `myscore-click.mjs --
 **Lesson.** A control inside a long page repaints itself, not the page. Test a button by measuring where it is before and after the press, with the page scrolled to it: a check that only reads the saved row passes while the screen jumps.
 
 **Proof, seen 16 Dec.** `~/bb-systems/pillar-answer/checks/walk.mjs` with `ONLY=video`, 390 and 1440: "an answer does not move the page" and "a timed redraw does not move the page" both within 2px, 48 of 48.
+
+
+## L-VID-SAT (16 Dec 2026): Saturday on the Weekly Plan
+Six columns, Monday to Saturday; `weekly_plan_cells.day_of_week` 6 is Saturday. The day count lived in a dozen places (two name lists, two loops, three `[1..5]` arrays, the next-day guard, the carry-over landing day, a colspan, two min-widths). The phone alert has its OWN day list inside the database function `bb_notify_on_plan`: a day missing there saves fine and alerts nobody, silently, because the trigger swallows its errors. Any new day is added in both places.
