@@ -494,6 +494,36 @@ body:has(.m-sheet,.modal-backdrop) #bbpush-pill{display:none!important}
 .videos-progress.over .videos-progress-fill{background:linear-gradient(90deg,var(--amber) 0%,#d97706 100%)}
 .time-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:8px}
 .time-breakdown-item{background:var(--surface-2);padding:10px 12px;border-radius:8px;border-left:3px solid var(--text-3)}
+/* @@BB_PILLAR_ANSWER_CSS_BEGIN@@ DONE OR NOT DONE, WITH THE REASON (Thulaib, 16 Dec 2026).
+   One source: ~/bb-systems/pillar-answer/parts/control.css, cast by install.py. Never edit here. */
+.bbpa{margin-top:9px;min-width:0}
+.bbpa-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bbpa-b{font:700 12px/1 'Poppins',sans-serif;min-height:36px;padding:0 14px;border-radius:9px;background:transparent;color:var(--text);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.bbpa-yes{border:1.5px solid #15803d}.bbpa-no{border:1.5px solid #c81e1e}
+.bbpa-yes[aria-pressed="true"]{background:#15803d;color:#fff}
+.bbpa-no[aria-pressed="true"]{background:#c81e1e;color:#fff}
+.bbpa-b:focus-visible,.bbpa-s:focus-visible,.bbpa-l:focus-visible,.bbpa-t:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.bbpa-at{font-size:11px;font-weight:600;color:var(--text)}
+.bbpa-ask{margin-top:10px}
+.bbpa-ask label{display:block;font-size:12px;font-weight:700;color:var(--text);margin-bottom:6px;cursor:default;text-decoration:none}
+.bbpa-t{display:block;width:100%;box-sizing:border-box;min-height:64px;padding:10px 12px;border-radius:9px;border:1.5px solid #c81e1e;background:var(--bg);color:var(--text);font:500 13px/1.45 'Poppins',sans-serif;resize:vertical}
+.bbpa-t::placeholder{color:var(--text);opacity:.62}
+.bbpa-acts{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.bbpa-s{font:700 12px/1 'Poppins',sans-serif;min-height:36px;padding:0 14px;border-radius:9px;border:0;background:var(--text);color:var(--bg);cursor:pointer}
+.bbpa-l{font:600 12px/1 'Poppins',sans-serif;min-height:36px;padding:0 8px;border:0;background:none;color:var(--text);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.bbpa-err{font-size:12px;font-weight:600;color:var(--text);margin-top:6px}
+.bbpa-why{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-top:8px;font-size:12px;line-height:1.5;color:var(--text)}
+.bbpa-why span{min-width:0;overflow-wrap:anywhere;white-space:pre-line}
+.bbpa-why .bbpa-l{flex-shrink:0;min-height:28px}
+.bbpa-tag{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:7px;font-size:11px;font-weight:700;color:var(--text);border:1px solid var(--text-3,var(--text2))}
+.bbpa-tag.yes{background:#15803d;border-color:#15803d;color:#fff}.bbpa-tag.no{background:#c81e1e;border-color:#c81e1e;color:#fff}
+.bbpa-is-yes{background:rgba(21,128,61,.13)!important}
+.bbpa-is-no{background:rgba(200,30,30,.15)!important}
+/* The apps' own greys fall to 1.4:1 on the tints (measured 16 Dec 2026), so an answered row's words take the full text colour. */
+.bbpa-is-yes,.bbpa-is-no{opacity:1!important}
+:is(.bbpa-is-yes,.bbpa-is-no) :is(.ptime,.plabel,.psub,.pi-time,.pi-label,.pi-sub,.pi-breaks),.up-card:is(.bbpa-is-yes,.bbpa-is-no)>div:not(.bbpa),.up-card:is(.bbpa-is-yes,.bbpa-is-no)>div:not(.bbpa) span{color:var(--text)!important;opacity:1!important}
+@media (max-width:768px),(pointer:coarse){.bbpa-b,.bbpa-s,.bbpa-l{min-height:44px}.bbpa-why .bbpa-l{min-height:44px;margin-top:-10px}.bbpa-b{flex:1 1 110px}.bbpa-t{font-size:16px}}
+/* @@BB_PILLAR_ANSWER_CSS_END@@ */
 .daily-pillars-icon{width:22px;height:22px;color:var(--accent);flex-shrink:0}
 .daily-pillars-head-left{display:flex;align-items:center;gap:10px}
 .bulk-toggle-btn{padding:8px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;color:var(--text-2);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;display:inline-flex;align-items:center;gap:6px}
@@ -2372,6 +2402,7 @@ function renderMyDashboard(){
 
 // === PAGE: DASHBOARD ===
 function renderDashboard(){
+  const _held=bbPillar.hold(),_strip=document.querySelector('#pageContent > #bbv-agent-alerts-section');
   const ps=DATA.projects;
   const active=ps.filter(p=>!CLOSED_STAGES.includes(p.current_stage)).length;
   const completed=ps.filter(p=>COMPLETED_STAGES.includes(p.current_stage)).length;
@@ -2499,9 +2530,10 @@ function renderDashboard(){
      that disagrees with a number above it is the fault NUMBERS.md exists to stop. */
   HWG_COUNTS = { pending_review: inReview, overdue: overdueList.length };
   renderWeekGoals();
+  if(_strip)$('#pageContent').prepend(_strip);   /* kept, not rebuilt 50ms later, so the page does not jump */
+  bbPillar.restore(_held);
   $('#pageContent').onclick=e=>{
     const r=e.target.closest('[data-pid]');if(r){openProjectDetail(parseInt(r.dataset.pid));return}
-    const pb=e.target.closest('[data-ushane-pillar]');if(pb){const k=pb.dataset.ushanePillar;toggleUshanePillar(k);return}
     if(e.target.closest('[data-ushane-reset]')){resetUshanePillars();return}
   };
   // Re-inject agent alerts section at top of dashboard (removed when innerHTML is set)
@@ -2548,15 +2580,14 @@ async function loadPillarState(){
   return _pillarCache;
 }
 async function savePillarState(s){
-  _pillarCache=s;
   try{
     const {error:e1}=await sb.from('daily_pillar_state').upsert({user_name:'USHANE',pillar_date:pillarDateStr(),state:s,updated_at:new Date().toISOString()},{onConflict:'user_name,pillar_date'});
-    if(e1){if(window.bbReportDbError)window.bbReportDbError('daily_pillar_state','save',e1);toast('Pillar save failed, see admin','error');}
+    if(e1)throw e1;   /* the caller puts the screen back and says so */
     // Sync to CC pillars table so Command Centre Team page reads correct data
-    const doneIds=JSON.stringify(Object.keys(s).filter(k=>s[k]));
+    const doneIds=JSON.stringify(bbPillar.doneKeys(s));
     const {error:e2}=await sb.from('pillars').upsert({who:'USHANE',done_ids:doneIds,updated_at:new Date().toISOString()},{onConflict:'who'});
     if(e2&&window.bbReportDbError)window.bbReportDbError('pillars','save',e2);
-  }catch(e){if(window.bbReportDbError)window.bbReportDbError('daily_pillar_state','save',e);}
+  }catch(e){if(window.bbReportDbError)window.bbReportDbError('daily_pillar_state','save',e);throw e;}
 }
 /* SAVE A CHANGE, NEVER A COPY (L-ESTATE-TWO-DEVICES, 15 Oct 2026). This used
    to write the WHOLE day built from _pillarCache, the copy this screen read
@@ -2573,32 +2604,140 @@ async function pillarReadFresh(){
    the SMMs see the same card and whether each pillar is done, but a tap from
    them changes nothing: the ticks are Ushane's own report on his day. */
 function canTickPillars(){return isVideoHead()}
-async function toggleUshanePillar(k){
-  if(!canTickPillars())return;
-  const want=!_pillarCache[k];
-  _pillarCache=Object.assign({},_pillarCache,{[k]:want});
-  renderDashboard();                                   /* the screen changes at the tap */
-  _pendingOps++;
-  try{
-    const fresh=await pillarReadFresh();
-    const s=Object.assign({},fresh,{[k]:want});
-    await savePillarState(s);
-  }catch(e){
-    toast('Not saved, try again when you have signal','error');
-    if(window.bbReportDbError)window.bbReportDbError('daily_pillar_state','toggle',e);
-    try{_pillarCache=await pillarReadFresh();}catch(_){}
-  }finally{_pendingOps--;}
-  renderDashboard();
-}
-async function resetUshanePillars(){if(!canTickPillars())return;_pillarCache={};_pendingOps++;try{await savePillarState({});}finally{_pendingOps--;}renderDashboard()}
+/* @@BB_PILLAR_ANSWER_JS_BEGIN@@ DONE OR NOT DONE, WITH THE REASON (Thulaib, 16 Dec 2026).
+   "If they click red, another option will come saying why it has not been done."
+   One source: ~/bb-systems/pillar-answer/parts/control.js, cast by install.py. Never edit here.
+   The record keeps its shape: state[key] === true is done, exactly as every server count reads
+   it. A red is state[key] === false plus state.pillar_no[key] = {why, at}. Red saves at the tap
+   with an empty reason, so a person called away never loses it and the gap shows. */
+var bbPillar = (function () {
+  var draft = {}, editing = {}, err = {}, wantFocus = null, chain = Promise.resolve(), pending = 0, seam = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function idOf(seat, key) { return 'bbpa_' + seat + '_' + key; }
+  function clock() { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function red(state, key) { var n = state && state.pillar_no && state.pillar_no[key]; return (n && state[key] !== true) ? n : null; }
+  function redCount(state, items) { return items.filter(function (it) { return !!red(state, it.key); }).length; }
+  function apply(state, key, ans, why) {
+    var n = Object.assign({}, state || {}), at = Object.assign({}, n.pillar_at || {}), no = Object.assign({}, n.pillar_no || {});
+    n[key] = ans === 'yes';
+    if (ans === 'yes') at[key] = clock(); else delete at[key];
+    if (ans === 'no') no[key] = { why: why || '', at: (no[key] && no[key].at) || clock() }; else delete no[key];
+    n.pillar_at = at; n.pillar_no = no;
+    return n;
+  }
+  /* put ONE key back as it was, so a refused save never undoes a neighbour */
+  function undo(now, before, key) {
+    var n = Object.assign({}, now || {});
+    if (before && key in before) n[key] = before[key]; else delete n[key];
+    ['pillar_at', 'pillar_no'].forEach(function (b) {
+      var bag = Object.assign({}, n[b] || {}), was = before && before[b];
+      if (was && key in was) bag[key] = was[key]; else delete bag[key];
+      n[b] = bag;
+    });
+    return n;
+  }
+  /* What the screen shows, in one string, whatever order the keys came back in. */
+  function sig(v) { return v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(function (k) { return k + ':' + sig(v[k]); }).join() + '}' : JSON.stringify(v); }
+  /* Saves queue one behind the other, each reading the row FRESH and changing one key. */
+  function answer(seat, key, ans, why) {
+    if (!seam || !seam.can(seat)) return Promise.resolve(false);
+    var before = seam.get(seat) || {};
+    seam.set(seat, apply(before, key, ans, why)); seam.paint(); pending++; var shown = sig(seam.get(seat));
+    var job = chain.then(async function () {
+      var ok = false;
+      try {
+        var next = apply(await seam.read(seat), key, ans, why);
+        await seam.save(seat, next);
+        if (pending === 1) seam.set(seat, next);
+        ok = true;
+      } catch (e) {
+        seam.set(seat, undo(seam.get(seat), before, key));
+        seam.fail(e);
+      }
+      pending--; return ok;
+    });
+    chain = job.catch(function () {});
+    /* Repaint after the save ONLY when something changed. A repaint swaps the buttons, and one that
+       lands between finger down and finger up loses the next quick tap. */
+    return job.then(function (ok) { if (!ok || (pending === 0 && sig(seam.get(seat)) !== shown)) seam.paint(); return ok; });
+  }
+  function rowClass(state, key, on) { return on ? ' bbpa-is-yes' : (red(state, key) ? ' bbpa-is-no' : ''); }
+  function html(seat, key, label, state, on, mine) {
+    var no = on ? null : red(state, key), id = idOf(seat, key), at = on && state && state.pillar_at && state.pillar_at[key];
+    if (!mine) {
+      return '<div class="bbpa"><div class="bbpa-row"><span class="bbpa-tag' + (on ? ' yes' : no ? ' no' : '') + '">' + (on ? 'Done' : no ? 'Not done' : 'No answer yet') + '</span>'
+        + (at ? '<span class="bbpa-at">' + esc(at) + '</span>' : '') + '</div>'
+        + (no ? '<div class="bbpa-why"><span>' + (no.why ? '<b>Why:</b> ' + esc(no.why) : 'No reason given yet') + '</span></div>' : '') + '</div>';
+    }
+    var ask = no && (!no.why || editing[id]);
+    function b(act, cls, words, extra) { return '<button type="button" class="' + cls + '" data-bbpa-act="' + act + '"' + (extra || '') + '>' + words + '</button>'; }
+    return '<div class="bbpa" data-bbpa-seat="' + esc(seat) + '" data-bbpa-key="' + esc(key) + '">'
+      + '<div class="bbpa-row" role="group" aria-label="' + esc(label) + '">'
+      + b('yes', 'bbpa-b bbpa-yes', 'Done', ' aria-pressed="' + !!on + '"') + b('no', 'bbpa-b bbpa-no', 'Not done', ' aria-pressed="' + !!no + '"')
+      + (at ? '<span class="bbpa-at">' + esc(at) + '</span>' : '') + '</div>'
+      + (ask ? '<div class="bbpa-ask"><label for="' + id + '">Why was it not done?</label>'
+          + '<textarea class="bbpa-t" id="' + id + '" rows="2" maxlength="400" placeholder="Write the cause here">' + esc(id in draft ? draft[id] : no.why) + '</textarea>'
+          + (err[id] ? '<div class="bbpa-err" role="alert">Write the reason first</div>' : '')
+          + '<div class="bbpa-acts">' + b('save', 'bbpa-s', 'Save reason') + b('clear', 'bbpa-l', 'Clear') + '</div></div>' : '')
+      + (no && !ask ? '<div class="bbpa-why"><span><b>Why:</b> ' + esc(no.why) + '</span>' + b('edit', 'bbpa-l', 'Edit') + '</div>' : '')
+      + '</div>';
+  }
+  /* A redraw throws the box away. hold() before it and restore() after keep the caret in place. */
+  function hold() { var a = document.activeElement; return (a && a.classList && a.classList.contains('bbpa-t')) ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null; }
+  function restore(h) {
+    var id = wantFocus || (h && h.id); if (!id) return;
+    var el = document.getElementById(id); if (!el) return;
+    wantFocus = null; el.focus({ preventScroll: true });
+    try { if (h && h.id === id) el.setSelectionRange(h.s, h.e); else el.setSelectionRange(el.value.length, el.value.length); } catch (e) {}
+  }
+  function forget(id) { delete draft[id]; delete editing[id]; delete err[id]; }
+  document.addEventListener('input', function (e) {
+    var t = e.target; if (!t || !t.classList || !t.classList.contains('bbpa-t')) return;
+    draft[t.id] = t.value;
+    if (err[t.id] && t.value.trim()) { delete err[t.id]; var m = t.parentNode.querySelector('.bbpa-err'); if (m) m.remove(); }
+  });
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('[data-bbpa-act]'); if (!btn || !seam) return;
+    var box = btn.closest('.bbpa'), seat = box.dataset.bbpaSeat, key = box.dataset.bbpaKey, act = btn.dataset.bbpaAct, id = idOf(seat, key);
+    if (act === 'yes') { var was = btn.getAttribute('aria-pressed') === 'true'; forget(id); answer(seat, key, was ? '' : 'yes'); }
+    else if (act === 'no') {
+      wantFocus = id;
+      if (btn.getAttribute('aria-pressed') === 'true') { editing[id] = true; seam.paint(); } else answer(seat, key, 'no', '');
+    }
+    else if (act === 'edit') { editing[id] = true; wantFocus = id; seam.paint(); }
+    else if (act === 'clear') { forget(id); answer(seat, key, ''); }
+    else if (act === 'save') {
+      var el = document.getElementById(id), why = (el ? el.value : draft[id] || '').trim();
+      if (!why) { err[id] = true; wantFocus = id; seam.paint(); return; }
+      draft[id] = why; delete err[id]; delete editing[id];
+      answer(seat, key, 'no', why).then(function (ok) { if (ok) { if (draft[id] === why) delete draft[id]; } else { editing[id] = true; seam.paint(); } });
+    }
+  });
+  return { use: function (s) { seam = s; }, answer: answer, html: html, rowClass: rowClass, red: red, redCount: redCount, hold: hold, restore: restore,
+    doneKeys: function (s) { return Object.keys(s || {}).filter(function (k) { return s[k] === true; }); } };
+})();
+/* @@BB_PILLAR_ANSWER_JS_END@@ */
+bbPillar.use({
+  can:seat=>seat==='USHANE'&&canTickPillars(),
+  get:()=>_pillarCache, set:(seat,s)=>{_pillarCache=s;},
+  read:()=>pillarReadFresh(),
+  save:async(seat,s)=>{_pendingOps++;try{await savePillarState(s);}finally{_pendingOps--;}},
+  /* ONLY THIS PANEL IS REPAINTED. A full renderDashboard() threw the page up to 950px up the screen
+     on every answer (measured 16 Dec 2026), because the strips above are rebuilt a moment later. */
+  paint:()=>{const el=document.getElementById('ushanePillars');if(el){const h=bbPillar.hold();el.outerHTML=ushaneDailyPillarsHtml();bbPillar.restore(h);}else if(currentPage==='dashboard')renderDashboard();},
+  fail:()=>toast('Not saved, try again when you have signal','error')
+});
+async function toggleUshanePillar(k){return bbPillar.answer('USHANE',k,_pillarCache[k]===true?'':'yes');}
+async function resetUshanePillars(){if(!canTickPillars())return;if(!confirm('Clear all seven answers for today?'))return;const keep=_pillarCache;_pillarCache={};_pendingOps++;try{await savePillarState({});}catch(e){_pillarCache=keep;toast('Not saved, try again when you have signal','error');}finally{_pendingOps--;}renderDashboard()}
 function ushaneDailyPillarsHtml(){
   const s=_pillarCache;
-  const done=USHANE_PILLARS.filter(p=>s[p.key]).length;
+  const done=USHANE_PILLARS.filter(p=>s[p.key]===true).length;
+  const reds=bbPillar.redCount(s,USHANE_PILLARS);
   const mine=canTickPillars();
-  return `<div class="panel" style="margin-bottom:22px;border:1px solid var(--accent);background:linear-gradient(180deg,var(--accent-soft) 0%,var(--surface) 50%)">
-    <div class="panel-head"><div class="panel-title" style="display:flex;align-items:center;gap:10px"><svg class="daily-pillars-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/></svg>Ushane's Daily Pillars</div><div style="display:flex;align-items:center;gap:10px"><span class="text-3 fs-11">${done}/${USHANE_PILLARS.length} done today</span>${mine?'<button class="btn btn-ghost btn-sm" data-ushane-reset>Reset</button>':'<span class="text-3 fs-11" data-pillars-view-only>View only</span>'}</div></div>
+  return `<div class="panel" id="ushanePillars" style="margin-bottom:22px;border:1px solid var(--accent);background:linear-gradient(180deg,var(--accent-soft) 0%,var(--surface) 50%)">
+    <div class="panel-head"><div class="panel-title" style="display:flex;align-items:center;gap:10px"><svg class="daily-pillars-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/></svg>Ushane's Daily Pillars</div><div style="display:flex;align-items:center;gap:10px"><span class="text-3 fs-11">${done} of ${USHANE_PILLARS.length} done${reds?`, ${reds} not done`:''}</span>${mine?'<button class="btn btn-ghost btn-sm" data-ushane-reset>Reset</button>':'<span class="text-3 fs-11" data-pillars-view-only>View only</span>'}</div></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding:14px">
-      ${USHANE_PILLARS.map(p=>{const checked=!!s[p.key];return `<div class="up-card ${checked?'up-done':''}" ${mine?`data-ushane-pillar="${p.key}"`:'aria-disabled="true"'} style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;cursor:${mine?'pointer':'default'};transition:all 0.15s;${checked?'opacity:0.55':''}"><div style="width:22px;height:22px;border-radius:50%;border:2px solid ${checked?'var(--accent)':'var(--border-strong)'};background:${checked?'var(--accent)':'transparent'};display:grid;place-items:center;flex-shrink:0;color:white;font-size:13px;font-weight:700">${checked?'✓':''}</div><div style="flex:1"><div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:10px;font-weight:800;color:var(--text-3);letter-spacing:.04em;flex-shrink:0">${esc(p.time)}</span><span style="font-size:13px;font-weight:600;color:var(--text);${checked?'text-decoration:line-through':''}">${esc(p.label)}</span></div><div style="font-size:11px;color:var(--text-3);margin-top:3px">${esc(p.sub)}</div><div style="font-size:10px;color:var(--text-3);opacity:.72;margin-top:3px;line-height:1.35">If skipped: ${esc(p.breaks)}</div></div></div>`}).join('')}
+      ${USHANE_PILLARS.map(p=>{const on=s[p.key]===true;return `<div class="up-card${on?' up-done':''}${bbPillar.rowClass(s,p.key,on)}" data-pillar-row="${p.key}" style="padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;min-width:0"><div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:10px;font-weight:800;color:var(--text-3);letter-spacing:.04em;flex-shrink:0">${esc(p.time)}</span><span style="font-size:13px;font-weight:600;color:var(--text)">${esc(p.label)}</span></div><div style="font-size:11px;color:var(--text-3);margin-top:3px">${esc(p.sub)}</div><div style="font-size:10px;color:var(--text-3);opacity:.72;margin-top:3px;line-height:1.35">If skipped: ${esc(p.breaks)}</div>${bbPillar.html('USHANE',p.key,p.label,s,on,mine)}</div>`}).join('')}
     </div>
   </div>`;
 }
@@ -10436,8 +10575,8 @@ async function runSelfTest(){
       !!saved&&saved.team_check===true&&saved.folder_update===true&&saved.shoot_check===true,
       'saved '+JSON.stringify(saved));
    ok('Pillars: an admin sees the ticks but a tap or Reset writes nothing',
-      adminWrites===0&&!/data-ushane-pillar=|data-ushane-reset/.test(adminHtml)&&/data-pillars-view-only/.test(adminHtml),
-      'writes='+adminWrites+', tappable='+/data-ushane-pillar=/.test(adminHtml));
+      adminWrites===0&&!/data-bbpa-act=|data-ushane-reset/.test(adminHtml)&&/data-pillars-view-only/.test(adminHtml),
+      'writes='+adminWrites+', tappable='+/data-bbpa-act=/.test(adminHtml));
   })();
 
   /* ── M · the four production boxes add up ──────────────────────────── */

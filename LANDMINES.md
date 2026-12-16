@@ -2412,3 +2412,13 @@ answered in the browser. Checks: `myscore-recount.mjs` and `myscore-click.mjs --
 **Lesson.** "It is on another page behind a filter" is not the same as "they can see it". When a person says a thing is missing, open the screen they would open first, not the screen the data lives on.
 
 **Proof, seen 2 Dec.** NIRVANA and USHANE, 1440 and 390 wide, writes held back: 24 chips adding to 160, the same as the data; first chip 17 gives 17 rows, second press clears; BELLVANTAGE page shows 10 open, 7 late, 10 rows; a tick sends one PATCH to `tasks`; the jump lands on Tasks filtered to that client with 10 rows; no page errors, no sideways scroll on the phone.
+
+## L-VID-076 · An answer on a pillar threw the page 950px up the screen (16 Dec 2026)
+
+**What happened.** The seven daily pillars got Done and Not done, with a reason. The first cast repainted with `renderDashboard()` after each answer. The Agent Alerts strip above the pillars is rebuilt about 50ms after a dashboard render, so for that moment the page was up to 950px shorter and the browser moved the scroll with it. Ushane would have pressed Done and been looking at something else.
+
+**Rule.** An answer repaints `#ushanePillars` alone (`bbPillar` paint seam), and `renderDashboard` keeps the existing `#bbv-agent-alerts-section` node and puts it back, so a timed redraw does not shorten the page either. The control is one shared source, `~/bb-systems/pillar-answer/parts/`, cast by its `install.py`: change it there.
+
+**Lesson.** A control inside a long page repaints itself, not the page. Test a button by measuring where it is before and after the press, with the page scrolled to it: a check that only reads the saved row passes while the screen jumps.
+
+**Proof, seen 16 Dec.** `~/bb-systems/pillar-answer/checks/walk.mjs` with `ONLY=video`, 390 and 1440: "an answer does not move the page" and "a timed redraw does not move the page" both within 2px, 48 of 48.
